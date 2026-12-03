@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light;
+  --paper: #f3efe6;
+  --ink: #221c16;
+  --muted: #6f655b;
+  --line: #ddd4c6;
+  --ok: #1d6b43;
+  --bad: #9c2f2c;
+  font-family: "Avenir Next", "Segoe UI", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+body::before {
+  content: "";
+  display: block;
+  height: 6px;
+  background: #9a4e24;
+}
+
+main {
+  width: min(420px, calc(100% - 40px));
+  margin: 48px auto 64px;
+}
+
+h1 {
+  margin: 0;
+  font-family: Georgia, "Iowan Old Style", serif;
+  font-size: 2rem;
+  font-weight: 500;
+}
+
+#status {
+  margin: 22px 0 0;
+  font-family: Georgia, "Iowan Old Style", serif;
+  font-size: 1.7rem;
+  line-height: 1.15;
+}
+
+#status.ok { color: var(--ok); }
+#status.bad { color: var(--bad); }
+
+#status.ok::before,
+#status.bad::before {
+  content: "";
+  display: inline-block;
+  width: 0.48em;
+  height: 0.48em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translateY(-0.08em);
+}
+
+#detail {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+#miners {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+}
+
+#miners:empty { display: none; }
+
+#miners li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+#miners .side { color: var(--muted); }

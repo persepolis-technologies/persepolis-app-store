@@ -1,0 +1,52 @@
+manifestVersion: 1
+id: persepolis-umbrel
+storage:
+  dataRoot: data
+category: bitcoin
+name: Persepolis
+version: "0.1.0"
+tagline: Sends your Public Pool miners every minute
+description: >-
+  Persepolis sends the miners on your Public Pool onward every minute.
+
+
+  It needs the Public Pool app. Umbrel asks you to install that first.
+  Open Persepolis to see that it is connected. Leave it running. If the pool
+  is down or a miner is quiet, it waits and tries again.
+releaseNotes: >-
+  First version. Sends active Public Pool miners every minute. Requires the Public Pool app.
+developer: Persepolis
+website: https://github.com/persepolis-technologies/persepolis_app
+dependencies:
+  - public-pool
+repo: https://github.com/persepolis-technologies/persepolis_app
+support: https://github.com/persepolis-technologies/persepolis_app/issues
+port: 8642
+gallery: []
+path: ""
+defaultUsername: ""
+defaultPassword: ""
+submitter: Persepolis
+submission: https://github.com/persepolis-technologies/persepolis_app
+widgets:
+  - id: status
+    type: four-stats
+    refresh: "30s"
+    endpoint: "web:8080/widget"
+    link: ""
+    example:
+      type: four-stats
+      link: ""
+      items:
+        - title: Miners
+          text: "2"
+          subtext: active
+        - title: Hashrate
+          text: "3.51"
+          subtext: TH/s
+        - title: Pool
+          text: Connected
+          subtext: 2 online
+        - title: Last push
+          text: Sent
+          subtext: 2 miners

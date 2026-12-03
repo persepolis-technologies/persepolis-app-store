@@ -1,0 +1,18 @@
+{
+  "name": "persepolis-umbrel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Umbrel app that pushes local Public Pool miners to the Persepolis canister.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@icp-sdk/core": "6.1.1",
+    "better-sqlite3": "^12.11.1"
+  }
+}
