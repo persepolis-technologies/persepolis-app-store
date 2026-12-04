@@ -1,4 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#9a4e24"/>
-  <path d="M8 22 V10 h4.2 c3.2 0 5.1 1.7 5.1 4.2 0 1.8-1 3.2-2.6 3.8 L18.8 22 h-3.2 l-3.4-3.6 H11 V22 H8 zm3-6.2 h1.1 c1.4 0 2.2-.7 2.2-1.8 s-.8-1.7-2.2-1.7 H11 v3.5 z" fill="#f3efe6"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="field" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E73C4"/>
+      <stop offset="1" stop-color="#0E3F86"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#field)"/>
+  <g transform="translate(126.23 76.8) scale(1.54)">
+    
+  <path fill="#C9842E" d="M14 0h100v16H14z"/>
+  <path fill="#F5C16C" d="M14 16H114L90 30H38z"/>
+  <path fill="#F5C16C" fill-rule="evenodd" d="M38 29H90V36A64 64 0 0 1 154 100A64 64 0 0 1 90 164V203H38ZM90 132A32 32 0 0 0 122 100A32 32 0 0 0 90 68Z"/>
+  <path fill="#1E4E96" d="M55 50h5v132H55z"/>
+  <path fill="#1E4E96" d="M68 50h5v132H68z"/>
+  <path fill="#F5C16C" d="M38 202H90L114 216H14z"/>
+  <path fill="#C9842E" d="M14 216h100v16H14z"/>
+  </g>
 </svg>

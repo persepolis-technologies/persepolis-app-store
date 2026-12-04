@@ -31,9 +31,12 @@ main {
 
 h1 {
   margin: 0;
-  font-family: Georgia, "Iowan Old Style", serif;
-  font-size: 2rem;
-  font-weight: 500;
+  line-height: 0;
+}
+
+h1 img {
+  height: 64px;
+  width: auto;
 }
 
 #status {
