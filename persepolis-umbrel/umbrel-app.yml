@@ -8,9 +8,9 @@ name: Persepolis
 # official gallery, which does not have this app. The URL is what it shows.
 icon: https://raw.githubusercontent.com/persepolis-technologies/persepolis-app-store/main/persepolis-umbrel/icon.svg
 version: "0.1.3"
-tagline: Sends your Public Pool miners every minute
+tagline: See your Public Pool miners from anywhere
 description: >-
-  Persepolis sends the miners on your Public Pool onward every minute.
+  Persepolis lets you check the miners on your Public Pool when you are away from this Umbrel. It reads them here and sends them on about once a minute.
 
 
   It needs the Public Pool app. Umbrel asks you to install that first.
