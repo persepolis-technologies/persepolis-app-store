@@ -16,18 +16,18 @@ description: >-
 releaseNotes: >-
   First version. Sends active Public Pool miners every minute. Requires the Public Pool app.
 developer: Persepolis
-website: https://github.com/persepolis-technologies/persepolis_app
+website: https://github.com/persepolis-technologies/persepolis-app-store
 dependencies:
   - public-pool
-repo: https://github.com/persepolis-technologies/persepolis_app
-support: https://github.com/persepolis-technologies/persepolis_app/issues
+repo: https://github.com/persepolis-technologies/persepolis-app-store
+support: https://github.com/persepolis-technologies/persepolis-app-store/issues
 port: 8642
 gallery: []
 path: ""
 defaultUsername: ""
 defaultPassword: ""
 submitter: Persepolis
-submission: https://github.com/persepolis-technologies/persepolis_app
+submission: https://github.com/persepolis-technologies/persepolis-app-store
 widgets:
   - id: status
     type: four-stats

@@ -7,9 +7,9 @@ services:
       APP_PORT: "8080"
 
   web:
-    # Built on the Umbrel. Not published to a registry yet.
-    image: persepolis-umbrel:0.1.0
-    pull_policy: never
+    # Built on the Umbrel from this folder during install.
+    # Leave image unset. umbrelOS pulls every image tag before start,
+    # and a tag that exists only on one device fails that pull.
     build: .
     restart: on-failure
     stop_grace_period: 30s

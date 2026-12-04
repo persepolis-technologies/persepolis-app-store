@@ -1,12 +1,14 @@
-# Persepolis Umbrel
+# Persepolis
 
-An Umbrel app that reads the Bitcoin miners on a local [Public Pool](https://github.com/benjamin-wilson/public-pool) and pushes them to the [Persepolis canister](https://github.com/persepolis-technologies/persepolis_app). It does not keep a copy of the hashrate. The canister does.
+An Umbrel community app store. The app reads the Bitcoin miners on a local [Public Pool](https://github.com/benjamin-wilson/public-pool) and pushes them to the [Persepolis canister](https://github.com/persepolis-technologies/persepolis_app). It does not keep a copy of the hashrate. The canister does.
 
-The manifest lists `public-pool` under `dependencies`, the same way Public Pool lists `bitcoin`. In the App Store, Install opens a dialog that names the required app. Public Pool's own dialog names Bitcoin Node. Both have to be installed before Persepolis will run.
+This repository is the store. Paste its URL into umbrelOS and Persepolis shows up beside the official apps. It is not listed in the official Umbrel App Store.
 
-The package follows the Umbrel app layout from [getumbrel/umbrel-apps](https://github.com/getumbrel/umbrel-apps): `umbrel-app.yml` plus `docker-compose.yml`, with the app itself in this folder. There is no separate upstream image yet, so the container is built on the Umbrel instead of pulled from a registry. This is not published to the Umbrel App Store.
+The store id is `persepolis`. The app id is `persepolis-umbrel`, and the folder of that name is the app. umbrelOS requires the app id to start with the store id, and the folder name has to match the app id.
 
-The project folder is `persepolis_umbrel`. umbrelOS app ids are lowercase letters, numbers, and dashes, and the folder it installs from has to use that id, so the copy on the device is named `persepolis-umbrel`.
+The manifest lists `public-pool` under `dependencies`, the same way Public Pool lists `bitcoin`. Install opens a dialog that names the required app. Public Pool's own dialog names Bitcoin Node. Both have to be installed before Persepolis will run.
+
+There is no image in a container registry. umbrelOS builds the container from `persepolis-umbrel/` when the app is installed, then starts it. The first install needs a path to the internet and takes a few minutes.
 
 ## What it pushes
 
@@ -55,7 +57,7 @@ The live canister is `ruzk3-viaaa-aaaae-qku6a-cai`, on `https://icp-api.io`.
 Node.js 20 or newer. This checks the page against the Public Pool on the Umbrel. It creates a principal in `data/` that is not the Umbrel app's principal. Do not push real miners from here if the Umbrel install should be the owner.
 
 ```bash
-cd persepolis_umbrel
+cd persepolis-umbrel
 npm ci
 POOL_API_URL=http://umbrel.local:2019 PORT=8642 npm start
 ```
@@ -64,66 +66,39 @@ Open http://127.0.0.1:8642. The page should say whether it is connected. A local
 
 `npm test` covers address checks, reading miner addresses from a Public Pool database, the worker-to-report mapping, a down pool, a quiet miner, a paused canister, and the identity file.
 
-## Install it on the Umbrel
+## Install it on an Umbrel
 
-Do these steps in Terminal on the Mac. SSH and rsync ask for the umbrelOS account password in that terminal. The Umbrel is http://umbrel.local/, the SSH account is `umbrel`, and the app id is `persepolis-umbrel`.
+Only the owner account can add a community store and install apps.
 
-On this Umbrel the app store directory is:
+1. Open the App Store from the dock.
+2. Click the three dots in the top-right corner and select Community App Stores.
+3. Paste this URL and click Add:
 
 ```text
-/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74447
+https://github.com/persepolis-technologies/persepolis-app-store
 ```
 
-1. Copy the app. The folder name on the Umbrel has to be the app id.
+4. Open the Persepolis store and install Persepolis. The dialog lists Public Pool. Install that if it is not already installed. Public Pool's dialog lists Bitcoin Node.
 
-```bash
-rsync -av --delete \
-  --exclude node_modules \
-  --exclude data \
-  --exclude .git \
-  --exclude '.tmp-*' \
-  "/path/to/persepolis_umbrel/" \
-  umbrel@umbrel.local:/home/umbrel/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74447/persepolis-umbrel/
-```
-
-A copy of these files is already in that folder. Run the command again if you have changed the app since then.
-
-2. Build the image on the Umbrel. The `umbrel` account cannot use Docker directly, so this uses `sudo` and asks for the same password. The first build downloads the Node image, so the Umbrel needs a path to the internet.
-
-```bash
-ssh umbrel@umbrel.local
-cd ~/umbrel/app-stores/getumbrel-umbrel-apps-github-53f74447/persepolis-umbrel
-sudo docker build -t persepolis-umbrel:0.1.0 .
-```
-
-3. Install it from the App Store on the Umbrel home screen. Open the App Store, find Persepolis, and install it. The install dialog lists Public Pool. Install that if it is not already installed. Public Pool's dialog lists Bitcoin Node. Leave the build from step 2 in place. Umbrel uses that local image and does not pull one from the internet.
-
-To install from the same SSH session instead of the App Store:
-
-```bash
-umbreld client apps.install.mutate --appId persepolis-umbrel
-```
-
-That command does not install Public Pool for you. Public Pool is already on this Umbrel. On a machine where it is missing, install `public-pool` before `persepolis-umbrel`.
-
-4. Open Persepolis from the Umbrel home screen, or at http://umbrel.local:8642. Umbrel's own login sits in front of the page. Nothing is entered. It sends every minute. The page shows Connected and the miners.
+The install builds the container on the Umbrel. Leave it running until the app appears on the home screen. Open Persepolis from there, or at http://umbrel.local:8642. Umbrel's own login sits in front of the page. Nothing is entered. It sends every minute. The page shows Connected and the miners.
 
 From this app the pool is reached at `http://public-pool_proxy_1/api`, and the miner list is read from Public Pool's database. If the page says Not connected, check that Public Pool is running.
 
-Restart the app from the home screen after a code change, once the image has been rebuilt with the same `docker build` command. Restart keeps `identity.json`. Uninstall deletes it. On this same Umbrel the next install derives the same principal again.
+A later push to this repository, with a higher `version` in `persepolis-umbrel/umbrel-app.yml`, is offered as an update. Restart keeps `identity.json`. Uninstall deletes it. On the same Umbrel the next install derives the same principal again.
 
 The home screen can show a Persepolis widget: miners about to be pushed, their hashrate, whether Public Pool answered, and the last push.
 
 ## Layout
 
 ```text
-persepolis_umbrel/
-  umbrel-app.yml       Umbrel listing, port 8642
-  docker-compose.yml   app_proxy plus the web container
+umbrel-app-store.yml     store id persepolis
+persepolis-umbrel/
+  umbrel-app.yml         listing, port 8642, id persepolis-umbrel
+  docker-compose.yml     app_proxy plus the web container
   Dockerfile
-  src/                 pool reader, identity, canister client, scheduler
-  public/              status page
-  data/                empty in git; the signing key is created at runtime
+  src/                   pool reader, identity, canister client, scheduler
+  public/                status page
+  data/                  empty in git; the signing key is created at runtime
 ```
 
 The container listens on port 8080. umbrelOS publishes the app on port 8642 and proxies to it. Nothing has to be edited after install.
