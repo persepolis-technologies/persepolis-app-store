@@ -5,6 +5,8 @@ services:
     environment:
       APP_HOST: persepolis-umbrel_web_1
       APP_PORT: "8080"
+      # The browser asks for the tab icon before Umbrel's login cookie is sent.
+      PROXY_AUTH_WHITELIST: "/favicon.svg,/favicon-32.png"
 
   web:
     # Leave image unset. umbrelOS pulls every image tag before start,
