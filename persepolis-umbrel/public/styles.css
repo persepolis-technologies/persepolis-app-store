@@ -29,18 +29,8 @@ main {
   margin: 48px auto 64px;
 }
 
-h1 {
-  margin: 0;
-  line-height: 0;
-}
-
-h1 img {
-  height: 64px;
-  width: auto;
-}
-
 #status {
-  margin: 22px 0 0;
+  margin: 0;
   font-family: Georgia, "Iowan Old Style", serif;
   font-size: 1.7rem;
   line-height: 1.15;
