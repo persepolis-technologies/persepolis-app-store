@@ -30,6 +30,17 @@ function render(status) {
   statusEl.className = view.tone;
   detailEl.textContent = view.detail;
   list.replaceChildren();
+  for (const block of status.blocks || []) {
+    if (block.state !== "included" || !block.height) continue;
+    const row = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = block.name || "Miner";
+    const side = document.createElement("span");
+    side.className = "side";
+    side.textContent = `Block ${Number(block.height).toLocaleString()}`;
+    row.append(name, side);
+    list.append(row);
+  }
   for (const miner of status.miners || []) {
     if (!miner.name || miner.name === "(no name)") continue;
     const row = document.createElement("li");

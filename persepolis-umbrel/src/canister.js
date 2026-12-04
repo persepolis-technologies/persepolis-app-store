@@ -1,6 +1,6 @@
 import { Actor, HttpAgent } from "@icp-sdk/core/agent";
 import { IDL } from "@icp-sdk/core/candid";
-import { explainSubmitError, nsToIso, variantName } from "./format.js";
+import { explainBlockError, explainSubmitError, nsToIso, variantName } from "./format.js";
 
 const ReportProblem = IDL.Variant({
   addressTooLong: IDL.Null,
@@ -34,6 +34,43 @@ const SubmitError = IDL.Variant({
 const SubmitResult = IDL.Variant({
   ok: IDL.Record({ accepted: IDL.Nat, at: IDL.Int }),
   err: SubmitError,
+});
+
+const BlockProblem = IDL.Variant({
+  addressTooLong: IDL.Null,
+  duplicateBlock: IDL.Null,
+  emptyAddress: IDL.Null,
+  emptyName: IDL.Null,
+  heightTooHigh: IDL.Null,
+  heightTooLow: IDL.Null,
+  invalidAddress: IDL.Null,
+  invalidName: IDL.Null,
+  invalidSession: IDL.Null,
+  nameTooLong: IDL.Null,
+  sessionTooLong: IDL.Null,
+});
+
+const SubmitBlocksError = IDL.Variant({
+  anonymous: IDL.Null,
+  blockConflict: IDL.Record({ index: IDL.Nat }),
+  canisterPaused: IDL.Null,
+  emptyBatch: IDL.Null,
+  invalidBlock: IDL.Record({ index: IDL.Nat, problem: BlockProblem }),
+  notOwner: IDL.Record({ index: IDL.Nat }),
+  tooManyBlocks: IDL.Null,
+  unknownAddress: IDL.Record({ index: IDL.Nat }),
+});
+
+const SubmitBlocksResult = IDL.Variant({
+  ok: IDL.Record({ accepted: IDL.Nat, at: IDL.Int }),
+  err: SubmitBlocksError,
+});
+
+const BlockReport = IDL.Record({
+  btcAddress: IDL.Text,
+  height: IDL.Nat,
+  name: IDL.Text,
+  sessionId: IDL.Opt(IDL.Text),
 });
 
 const MinerView = IDL.Record({
@@ -75,6 +112,7 @@ const idlFactory = ({ IDL: interfaceFactory }) => {
   return IDL.Service({
     getMiner: IDL.Func([IDL.Text, IDL.Text], [IDL.Opt(MinerView)], ["query"]),
     poolStats: IDL.Func([], [PoolStats], ["query"]),
+    submitBlocks: IDL.Func([IDL.Vec(BlockReport)], [SubmitBlocksResult], []),
     submitReports: IDL.Func([IDL.Vec(Report)], [SubmitResult], []),
   });
 };
@@ -121,6 +159,25 @@ export async function createCanisterClient({ identity, canisterId, host, fetchIm
         ok: false,
         error: result.err,
         message: explainSubmitError(result.err, reports),
+      };
+    },
+    async submitBlocks(blocks) {
+      const result = await actor.submitBlocks(blocks);
+      if (variantName(result) === "ok") {
+        return {
+          ok: true,
+          accepted: Number(result.ok.accepted),
+          at: nsToIso(result.ok.at),
+        };
+      }
+      const name = variantName(result.err);
+      const detail = name ? result.err[name] : null;
+      const index = Number(detail?.index);
+      return {
+        ok: false,
+        error: result.err,
+        message: explainBlockError(result.err, blocks),
+        dropIndex: Number.isInteger(index) ? index : null,
       };
     },
     async getMiner(btcAddress, name) {

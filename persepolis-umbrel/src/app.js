@@ -6,6 +6,7 @@ import { createCanisterClient } from "./canister.js";
 import { ConfigError, loadConfig, normalizeConfig, saveConfig } from "./config.js";
 import { formatHashrate } from "./format.js";
 import { loadIdentity } from "./identity.js";
+import { buildBlocks } from "./blocks.js";
 import { readPool } from "./pool.js";
 import { buildReports, chunkReports } from "./reports.js";
 
@@ -39,6 +40,7 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     pool: { ok: null, error: null, totalMiners: null, totalHashRate: null, blockHeight: null, checkedAt: null },
     canister: { ok: null, paused: null, error: null, checkedAt: null },
     miners: [],
+    blocks: [],
     addressErrors: [],
     lastPush: null,
     pushing: false,
@@ -105,6 +107,7 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
         fetchImpl,
       });
       const built = buildReports({ workers: pool.workers, nowMs: now() });
+      const found = buildBlocks({ blocks: pool.blocks });
       state.pool = {
         ok: true,
         error: null,
@@ -116,6 +119,8 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       state.addressErrors = pool.addressErrors;
       state.miners = built.miners;
       state.reports = built.reports;
+      state.blocks = found.rows;
+      state.blockReports = found.blocks;
     } catch (error) {
       state.pool = {
         ok: false,
@@ -128,6 +133,8 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       state.addressErrors = [];
       state.miners = [];
       state.reports = [];
+      state.blocks = [];
+      state.blockReports = [];
     }
   }
 
@@ -174,29 +181,85 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     }
 
     const reports = state.reports ?? [];
-    let accepted = 0;
-    let at = null;
-    for (const chunk of chunkReports(reports)) {
-      let result;
-      try {
-        result = await client.submitReports(chunk);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        record("error", accepted > 0
-          ? `Sent ${accepted}, then the Internet Computer call failed. ${message}`
-          : `The Internet Computer call failed. ${message}`, stamp, accepted, at);
-        return;
-      }
-      if (!result.ok) {
-        record("error", accepted > 0 ? `Sent ${accepted}, then the canister rejected the rest. ${result.message}` : result.message, stamp, accepted, at);
-        return;
-      }
-      accepted += result.accepted;
-      at = result.at ?? at;
+    const blockReports = state.blockReports ?? [];
+    if (reports.length === 0 && blockReports.length === 0) {
+      record("skipped", idleReason(), stamp);
+      return;
     }
 
+    let accepted = 0;
+    let at = null;
+    if (reports.length > 0) {
+      for (const chunk of chunkReports(reports)) {
+        let result;
+        try {
+          result = await client.submitReports(chunk);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          record("error", accepted > 0
+            ? `Sent ${plural(accepted, "miner")}, then the Internet Computer call failed. ${message}`
+            : `The Internet Computer call failed. ${message}`, stamp, accepted, at);
+          return;
+        }
+        if (!result.ok) {
+          record("error", accepted > 0 ? `Sent ${plural(accepted, "miner")}, then the canister rejected the rest. ${result.message}` : result.message, stamp, accepted, at);
+          return;
+        }
+        accepted += result.accepted;
+        at = result.at ?? at;
+      }
+    }
+
+    const found = await sendBlocks(blockReports);
+    if (!found.ok) {
+      const lead = accepted > 0 ? `Sent ${plural(accepted, "miner")}, then the block push failed. ` : "";
+      record("error", `${lead}${found.message}`, stamp, accepted, at, found.accepted);
+      return;
+    }
+    if (found.at) at = found.at;
+
     await readBack();
-    record("ok", `Pushed ${plural(accepted, "miner")}.`, stamp, accepted, at);
+    const summary = pushSummary(accepted, found.accepted);
+    const extra = found.dropped.map((item) => item.message).filter(Boolean);
+    const note = extra.length === 0 ? "" : ` ${extra[0]}`;
+    const saved = accepted > 0 || found.accepted > 0;
+    record(saved ? "ok" : "skipped", `${summary ?? "Nothing was saved."}${note}`, stamp, accepted, at, found.accepted);
+  }
+
+  async function sendBlocks(blocks) {
+    let accepted = 0;
+    let at = null;
+    const dropped = [];
+    for (const chunk of chunkReports(blocks)) {
+      let pending = chunk.slice();
+      while (pending.length > 0) {
+        let result;
+        try {
+          result = await client.submitBlocks(pending);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          return {
+            ok: false,
+            accepted,
+            at,
+            dropped,
+            message: `The Internet Computer call failed. ${message}`,
+          };
+        }
+        if (result.ok) {
+          accepted += result.accepted;
+          at = result.at ?? at;
+          break;
+        }
+        const index = result.dropIndex;
+        if (!Number.isInteger(index) || index < 0 || index >= pending.length) {
+          return { ok: false, accepted, at, dropped, message: result.message };
+        }
+        dropped.push({ ...pending[index], message: result.message });
+        pending = pending.filter((_, item) => item !== index);
+      }
+    }
+    return { ok: true, accepted, at, dropped, message: null };
   }
 
   async function readBack() {
@@ -218,8 +281,15 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     }
   }
 
+  function pushSummary(minersAccepted, blocksAccepted) {
+    const parts = [];
+    if (minersAccepted > 0) parts.push(plural(minersAccepted, "miner"));
+    if (blocksAccepted > 0) parts.push(plural(blocksAccepted, "block"));
+    return parts.length === 0 ? null : `Pushed ${parts.join(" and ")}.`;
+  }
+
   function idleReason() {
-    if ((state.reports ?? []).length > 0) return null;
+    if ((state.reports ?? []).length > 0 || (state.blockReports ?? []).length > 0) return null;
     const quiet = state.miners.filter((miner) => miner.state === "quiet").length;
     const skipped = state.miners.filter((miner) => miner.state === "skipped").length;
     const failed = state.addressErrors.length;
@@ -235,8 +305,8 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     return "Public Pool has no miners connected, so nothing was pushed.";
   }
 
-  function record(outcome, message, at, accepted = null, canisterAt = null) {
-    state.lastPush = { outcome, message, at, accepted, canisterAt };
+  function record(outcome, message, at, accepted = null, canisterAt = null, blocks = null) {
+    state.lastPush = { outcome, message, at, accepted, canisterAt, blocks };
     log(message);
   }
 
@@ -254,6 +324,7 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
         checkedAt: state.canister.checkedAt,
       },
       miners: state.miners,
+      blocks: state.blocks,
       addressErrors: state.addressErrors,
       lastPush: state.lastPush,
       pushing: state.pushing,
@@ -268,7 +339,12 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     const last = state.lastPush;
     const lastText = !last ? "Waiting" : last.outcome === "ok" ? "Sent" : last.outcome === "error" ? "Failed" : "Waiting";
     const poolDetail = state.pool.totalMiners == null ? "Public Pool" : `${state.pool.totalMiners} online`;
-    const pushDetail = last?.outcome === "ok" ? plural(last.accepted ?? 0, "miner") : last?.outcome === "error" ? "not sent" : "nothing due";
+    const pushParts = [];
+    if (last?.accepted) pushParts.push(plural(last.accepted, "miner"));
+    if (last?.blocks) pushParts.push(plural(last.blocks, "block"));
+    const pushDetail = last?.outcome === "ok"
+      ? (pushParts.join(", ") || "nothing due")
+      : last?.outcome === "error" ? "not sent" : "nothing due";
     return {
       type: "four-stats",
       refresh: "30s",

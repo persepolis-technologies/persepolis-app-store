@@ -31,6 +31,7 @@ async function boot(fetchImpl, canisterExtras = {}) {
     icHost: "https://icp-api.io",
   }));
   const submitted = [];
+  submitted.blocks = [];
   const canister = {
     async poolStats() {
       return { paused: false, minerCount: "0", activeMinerCount: "0", totalHashrateHs: "0", asOf: null };
@@ -38,6 +39,18 @@ async function boot(fetchImpl, canisterExtras = {}) {
     async submitReports(reports) {
       submitted.push(reports);
       return { ok: true, accepted: reports.length, at: "2026-12-03T19:40:05.000Z" };
+    },
+    async submitBlocks(blocks) {
+      submitted.blocks.push(blocks);
+      const unknown = blocks.findIndex((block) => block.name === "missing");
+      if (unknown >= 0) {
+        return {
+          ok: false,
+          dropIndex: unknown,
+          message: `block ${blocks[unknown].height} for ${blocks[unknown].btcAddress} was not saved. That address has no miner stored on Persepolis yet.`,
+        };
+      }
+      return { ok: true, accepted: blocks.length, at: "2026-12-03T19:40:06.000Z" };
     },
     async getMiner(btcAddress, name) {
       return { btcAddress, name, owner: canister.owner, active: true, paused: false, lastSeen: "2026-12-03T19:40:05.000Z" };
@@ -85,6 +98,64 @@ test("pushes one active worker and reads it back", async () => {
     assert.notEqual(status.principal, "2vxsx-fae");
   } finally {
     await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("pushes a found block with the miner, and still tries when the miner is quiet", async () => {
+  const found = {
+    height: 900_000,
+    minerAddress: address,
+    worker: "bitaxe",
+    sessionId: "abcd1234",
+  };
+  const live = await boot(async (url) => {
+    if (url.endsWith("/pool")) {
+      return jsonResponse({ totalMiners: 1, totalHashRate: 1_000, blockHeight: 900_000, blocksFound: [found] });
+    }
+    return jsonResponse({
+      workers: [{
+        name: "bitaxe",
+        sessionId: "abcd1234",
+        bestDifficulty: "42.9",
+        hashRate: 1_200_000_000_000.8,
+        startTime: "2026-12-03T19:00:00.000Z",
+        lastSeen: "2026-12-03T19:39:40.000Z",
+        userAgent: "Bitaxe",
+      }],
+    });
+  });
+  try {
+    await live.app.cycle({ submit: true });
+    assert.equal(live.submitted.blocks.length, 1);
+    assert.equal(live.submitted.blocks[0][0].height, 900_000n);
+    assert.equal(live.submitted.blocks[0][0].name, "bitaxe");
+    assert.match(live.app.status().lastPush.message, /1 miner and 1 block/);
+    assert.equal(live.app.status().blocks[0].state, "included");
+  } finally {
+    await rm(live.dataDir, { recursive: true, force: true });
+  }
+
+  const quiet = await boot(async (url) => {
+    if (url.endsWith("/pool")) {
+      return jsonResponse({
+        totalMiners: 1,
+        totalHashRate: 0,
+        blockHeight: 900_000,
+        blocksFound: [{ ...found, worker: "missing" }],
+      });
+    }
+    return jsonResponse({
+      workers: [{ name: "bitaxe", hashRate: 10, bestDifficulty: 1, lastSeen: "2026-12-03T18:00:00.000Z" }],
+    });
+  });
+  try {
+    await quiet.app.cycle({ submit: true });
+    assert.equal(quiet.submitted.length, 0);
+    assert.equal(quiet.submitted.blocks.length, 1);
+    assert.equal(quiet.app.status().lastPush.outcome, "skipped");
+    assert.match(quiet.app.status().lastPush.message, /no miner stored/);
+  } finally {
+    await rm(quiet.dataDir, { recursive: true, force: true });
   }
 });
 

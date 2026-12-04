@@ -53,6 +53,59 @@ export function explainReportProblem(problem) {
   return REPORT_PROBLEMS[name] ?? "the canister rejected the report";
 }
 
+const BLOCK_PROBLEMS = {
+  addressTooLong: "the Bitcoin address is longer than 128 characters",
+  duplicateBlock: "the same block height appears twice in one push",
+  emptyAddress: "the Bitcoin address is empty",
+  emptyName: "the worker name is empty",
+  heightTooHigh: "the block height is above 10000000",
+  heightTooLow: "the block height is below 1",
+  invalidAddress: "the Bitcoin address is not a mainnet address",
+  invalidName: "the worker name uses characters the canister rejects",
+  invalidSession: "the session id uses characters the canister rejects",
+  nameTooLong: "the worker name is longer than 64 characters",
+  sessionTooLong: "the session id is longer than 32 characters",
+};
+
+function blockLabel(blocks, index) {
+  const block = Number.isInteger(index) ? blocks[index] : null;
+  if (!block) return `block ${index}`;
+  return `block ${block.height} for ${block.btcAddress}`;
+}
+
+export function explainBlockError(error, blocks = []) {
+  const name = variantName(error);
+  if (name === "anonymous") {
+    return "The canister rejected the block as anonymous. The app identity did not sign it.";
+  }
+  if (name === "emptyBatch") {
+    return "The canister rejected an empty block push. Nothing was sent.";
+  }
+  if (name === "tooManyBlocks") {
+    return "The push had more than 100 blocks. Nothing was saved.";
+  }
+  if (name === "canisterPaused") {
+    return "An admin has paused the Persepolis canister. Block pushes are refused until it is resumed.";
+  }
+  const detail = name ? error[name] ?? {} : {};
+  const index = Number(detail.index);
+  const label = blockLabel(blocks, index);
+  if (name === "unknownAddress") {
+    return `${label} was not saved. That address has no miner stored on Persepolis yet.`;
+  }
+  if (name === "notOwner") {
+    return `${label} belongs to a different principal. This app will not overwrite it.`;
+  }
+  if (name === "blockConflict") {
+    return `${label} is already stored for a different miner.`;
+  }
+  if (name === "invalidBlock") {
+    const problem = variantName(detail.problem) ?? (typeof detail.problem === "string" ? detail.problem : null);
+    return `${label} was rejected: ${BLOCK_PROBLEMS[problem] ?? "the canister rejected the block"}.`;
+  }
+  return "The canister rejected the block push.";
+}
+
 export function explainSubmitError(error, reports = []) {
   const name = variantName(error);
   if (name === "anonymous") {

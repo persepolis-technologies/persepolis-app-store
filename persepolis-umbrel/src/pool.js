@@ -3,6 +3,15 @@ import { listAddresses } from "./poolDb.js";
 
 const TIMEOUT_MS = 8_000;
 
+function blockOf(raw) {
+  return {
+    height: raw?.height ?? null,
+    btcAddress: raw?.minerAddress ?? raw?.miner_address ?? raw?.address ?? "",
+    name: raw?.worker ?? raw?.name ?? "",
+    sessionId: raw?.sessionId ?? raw?.session_id ?? null,
+  };
+}
+
 function workerOf(address, raw) {
   return {
     btcAddress: address,
@@ -70,5 +79,6 @@ export async function readPool({ poolApiUrl, dbPath, fetchImpl = fetch }) {
     blockHeight: Number.isFinite(Number(pool?.blockHeight)) ? Number(pool.blockHeight) : null,
     workers,
     addressErrors,
+    blocks: Array.isArray(pool?.blocksFound) ? pool.blocksFound.map(blockOf) : [],
   };
 }
