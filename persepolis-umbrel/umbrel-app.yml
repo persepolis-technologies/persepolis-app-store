@@ -4,7 +4,10 @@ storage:
   dataRoot: data
 category: bitcoin
 name: Persepolis
-version: "0.1.1"
+# umbrelOS ignores icon.svg in a community store and falls back to the
+# official gallery, which does not have this app. The URL is what it shows.
+icon: https://raw.githubusercontent.com/persepolis-technologies/persepolis-app-store/main/persepolis-umbrel/icon.svg
+version: "0.1.2"
 tagline: Sends your Public Pool miners every minute
 description: >-
   Persepolis sends the miners on your Public Pool onward every minute.
@@ -14,7 +17,7 @@ description: >-
   Open Persepolis to see that it is connected. Leave it running. If the pool
   is down or a miner is quiet, it waits and tries again.
 releaseNotes: >-
-  Fixes install on current umbrelOS. The container is built from this app's own folder.
+  Adds the Persepolis icon in the App Store and on the home screen.
 developer: Persepolis
 website: https://github.com/persepolis-technologies/persepolis-app-store
 dependencies:
