@@ -7,10 +7,11 @@ services:
       APP_PORT: "8080"
 
   web:
-    # Built on the Umbrel from this folder during install.
     # Leave image unset. umbrelOS pulls every image tag before start,
     # and a tag that exists only on one device fails that pull.
-    build: .
+    # The context must be absolute. umbrelOS puts its own compose file
+    # first, and a relative "." is then resolved inside /opt/umbreld.
+    build: ${APP_DATA_DIR:-.}
     restart: on-failure
     stop_grace_period: 30s
     init: true

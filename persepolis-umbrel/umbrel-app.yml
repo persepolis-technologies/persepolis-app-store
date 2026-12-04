@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: bitcoin
 name: Persepolis
-version: "0.1.0"
+version: "0.1.1"
 tagline: Sends your Public Pool miners every minute
 description: >-
   Persepolis sends the miners on your Public Pool onward every minute.
@@ -14,7 +14,7 @@ description: >-
   Open Persepolis to see that it is connected. Leave it running. If the pool
   is down or a miner is quiet, it waits and tries again.
 releaseNotes: >-
-  First version. Sends active Public Pool miners every minute. Requires the Public Pool app.
+  Fixes install on current umbrelOS. The container is built from this app's own folder.
 developer: Persepolis
 website: https://github.com/persepolis-technologies/persepolis-app-store
 dependencies:
