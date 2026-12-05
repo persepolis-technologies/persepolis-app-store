@@ -10,6 +10,10 @@ function quote(name) {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
+function column(fields, names) {
+  return names.find((name) => fields.has(name)) ?? null;
+}
+
 function readRows(file, readonly) {
   const db = new Database(file, { readonly, fileMustExist: true, timeout: 5000 });
   try {
@@ -18,10 +22,18 @@ function readRows(file, readonly) {
       const name = String(table.name ?? "");
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
       const columns = db.prepare(`PRAGMA table_info(${quote(name)})`).all();
-      const fields = new Set(columns.map((column) => column.name));
+      const fields = new Set(columns.map((info) => info.name));
       if (!fields.has("address") || !fields.has("clientName") || !fields.has("hashRate")) continue;
+      const sessionId = column(fields, ["sessionId", "session_id"]);
+      const userAgent = column(fields, ["userAgent", "user_agent"]);
+      const selected = [
+        `${quote("address")} AS ${quote("address")}`,
+        `${quote("clientName")} AS ${quote("clientName")}`,
+        sessionId ? `${quote(sessionId)} AS ${quote("sessionId")}` : `NULL AS ${quote("sessionId")}`,
+        userAgent ? `${quote(userAgent)} AS ${quote("userAgent")}` : `NULL AS ${quote("userAgent")}`,
+      ];
       const where = fields.has("deletedAt") ? `WHERE ${quote("deletedAt")} IS NULL` : "";
-      return db.prepare(`SELECT DISTINCT ${quote("address")} AS address FROM ${quote(name)} ${where}`).all();
+      return db.prepare(`SELECT ${selected.join(", ")} FROM ${quote(name)} ${where}`).all();
     }
     return [];
   } finally {
@@ -48,19 +60,38 @@ async function snapshot(dbPath) {
   }
 }
 
-// Public Pool's HTTP API will not list miners. Their addresses live in the
-// pool's own database, and each miner's figures still come from /api/client.
-export async function listAddresses(dbPath) {
+function textOrNull(value) {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  return text.length > 0 ? text : null;
+}
+
+function clientsFrom(rows) {
+  const clients = [];
+  for (const row of rows) {
+    const address = canonicalAddress(String(row.address ?? ""));
+    const name = textOrNull(row.clientName);
+    if (!address || !name) continue;
+    clients.push({
+      address,
+      name,
+      sessionId: textOrNull(row.sessionId),
+      userAgent: textOrNull(row.userAgent),
+    });
+  }
+  return clients;
+}
+
+async function loadRows(dbPath) {
   if (!dbPath) throw new Error("Could not read the miners on Public Pool.");
-  let rows;
   try {
     try {
-      rows = readRows(dbPath, true);
+      return readRows(dbPath, true);
     } catch (error) {
       const copy = await snapshot(dbPath).catch(() => null);
       if (!copy) throw error;
       try {
-        rows = readRows(copy.file, false);
+        return readRows(copy.file, false);
       } finally {
         await rm(copy.dir, { recursive: true, force: true });
       }
@@ -69,15 +100,26 @@ export async function listAddresses(dbPath) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new Error(`Could not read the miners on Public Pool. ${detail}`);
   }
+}
 
+// Public Pool's HTTP API will not list miners, and it leaves the device name
+// (the user agent) out of /api/client. Both live in the pool database.
+export function addressesOf(clients) {
   const addresses = [];
   const seen = new Set();
-  for (const row of rows) {
-    const address = canonicalAddress(String(row.address ?? ""));
-    if (!address || seen.has(address)) continue;
-    seen.add(address);
-    addresses.push(address);
+  for (const client of clients) {
+    if (seen.has(client.address)) continue;
+    seen.add(client.address);
+    addresses.push(client.address);
     if (addresses.length >= MAX_ADDRESSES) break;
   }
   return addresses;
+}
+
+export async function listClients(dbPath) {
+  return clientsFrom(await loadRows(dbPath));
+}
+
+export async function listAddresses(dbPath) {
+  return addressesOf(await listClients(dbPath));
 }

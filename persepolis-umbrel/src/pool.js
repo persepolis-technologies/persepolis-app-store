@@ -1,7 +1,65 @@
 import { errorChain, explainNetworkError } from "./format.js";
-import { listAddresses } from "./poolDb.js";
+import { addressesOf, listClients } from "./poolDb.js";
 
 const TIMEOUT_MS = 8_000;
+const NAME = /^[A-Za-z0-9._:-]+$/;
+const MAX_NAME = 64;
+
+// Public Pool labels a miner that did not set a worker name as "worker".
+// Its own pages call that miner by the device, which is the user agent.
+export function deviceName(userAgent) {
+  if (typeof userAgent !== "string") return null;
+  let text = userAgent.trim();
+  if (text.length === 0 || text.toLowerCase() === "unknown") return null;
+  if (/bosminer|bOS|Braiins/i.test(text)) text = "BraiinsOS";
+  else if (text.toLowerCase().includes("cpuminer")) text = "cpuminer";
+  else text = text.split(" ")[0].split("/")[0];
+  text = text.replace(/[^A-Za-z0-9._:-]/g, "");
+  if (text.length > MAX_NAME) text = text.slice(0, MAX_NAME);
+  if (text.length === 0 || text === "worker" || !NAME.test(text)) return null;
+  return text;
+}
+
+export function minerName(stratumName, userAgent) {
+  const name = typeof stratumName === "string" ? stratumName.trim() : "";
+  if (name !== "worker") return name;
+  return deviceName(userAgent) ?? name;
+}
+
+function indexClients(clients) {
+  const byKey = new Map();
+  const bySession = new Map();
+  const byName = new Map();
+  for (const client of clients) {
+    const sessionId = client.sessionId ?? "";
+    byKey.set(`${client.address}\n${client.name}\n${sessionId}`, client);
+    if (sessionId && !bySession.has(`${client.address}\n${sessionId}`)) {
+      bySession.set(`${client.address}\n${sessionId}`, client);
+    }
+    const nameKey = `${client.address}\n${client.name}`;
+    const named = byName.get(nameKey);
+    if (named) named.push(client);
+    else byName.set(nameKey, [client]);
+  }
+  return { byKey, bySession, byName };
+}
+
+function withDevice(worker, index) {
+  const sessionId = worker.sessionId == null ? "" : String(worker.sessionId).trim();
+  const exact = index.byKey.get(`${worker.btcAddress}\n${worker.name}\n${sessionId}`);
+  const bySession = sessionId ? index.bySession.get(`${worker.btcAddress}\n${sessionId}`) : null;
+  let client = exact ?? bySession ?? null;
+  if (!client) {
+    const named = index.byName.get(`${worker.btcAddress}\n${worker.name}`);
+    if (named?.length === 1) client = named[0];
+  }
+  const userAgent = worker.userAgent ?? client?.userAgent ?? null;
+  return {
+    ...worker,
+    userAgent,
+    name: minerName(worker.name, userAgent),
+  };
+}
 
 function blockOf(raw) {
   return {
@@ -51,7 +109,9 @@ async function getJson(fetchImpl, url) {
 export async function readPool({ poolApiUrl, dbPath, fetchImpl = fetch }) {
   const base = poolApiUrl.replace(/\/+$/, "");
   const pool = await getJson(fetchImpl, `${base}/pool`);
-  const addresses = await listAddresses(dbPath);
+  const clients = await listClients(dbPath);
+  const addresses = addressesOf(clients);
+  const devices = indexClients(clients);
   const workers = [];
   const addressErrors = [];
 
@@ -68,7 +128,7 @@ export async function readPool({ poolApiUrl, dbPath, fetchImpl = fetch }) {
       addressErrors.push({ address, message: "Public Pool's client response did not include a worker list." });
       continue;
     }
-    for (const raw of list) workers.push(workerOf(address, raw));
+    for (const raw of list) workers.push(withDevice(workerOf(address, raw), devices));
   }
 
   const totalMiners = Number(pool?.totalMiners);

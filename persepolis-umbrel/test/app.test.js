@@ -19,10 +19,10 @@ function jsonResponse(body, status = 200) {
   };
 }
 
-async function boot(fetchImpl, canisterExtras = {}) {
+async function boot(fetchImpl, canisterExtras = {}, rows = [{ address }]) {
   const dataDir = await mkdtemp(join(tmpdir(), "persepolis-app-"));
   const poolDbPath = join(dataDir, "public-pool.sqlite");
-  writePoolDb(poolDbPath, [{ address }]);
+  writePoolDb(poolDbPath, rows);
   await writeFile(join(dataDir, "config.json"), JSON.stringify({
     poolApiUrl: "http://pool.test/api",
     intervalSeconds: 60,
@@ -96,6 +96,30 @@ test("pushes one active worker and reads it back", async () => {
     assert.equal(status.lastPush.accepted, 1);
     assert.equal(status.miners[0].canister.ownerMatches, true);
     assert.notEqual(status.principal, "2vxsx-fae");
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("names a default worker after the device Public Pool shows", async () => {
+  const { app, submitted, dataDir } = await boot(async (url) => {
+    if (url.endsWith("/pool")) return jsonResponse({ totalMiners: 1, totalHashRate: 1_000, blockHeight: 100 });
+    return jsonResponse({
+      workers: [{
+        name: "worker",
+        sessionId: "abcd1234",
+        bestDifficulty: "12.4",
+        hashRate: 80_000_000_000,
+        startTime: "2026-12-03T19:00:00.000Z",
+        lastSeen: "2026-12-03T19:39:40.000Z",
+      }],
+    });
+  }, {}, [{ address, clientName: "worker", sessionId: "abcd1234", userAgent: "cgminer" }]);
+  try {
+    await app.cycle({ submit: true });
+    assert.equal(submitted[0][0].name, "cgminer");
+    assert.deepEqual(submitted[0][0].userAgent, ["cgminer"]);
+    assert.equal(app.status().miners[0].name, "cgminer");
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
