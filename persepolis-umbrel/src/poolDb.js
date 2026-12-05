@@ -14,7 +14,7 @@ function column(fields, names) {
   return names.find((name) => fields.has(name)) ?? null;
 }
 
-function readRows(file, readonly) {
+function readRows(file, readonly, includeDeleted) {
   const db = new Database(file, { readonly, fileMustExist: true, timeout: 5000 });
   try {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
@@ -32,7 +32,7 @@ function readRows(file, readonly) {
         sessionId ? `${quote(sessionId)} AS ${quote("sessionId")}` : `NULL AS ${quote("sessionId")}`,
         userAgent ? `${quote(userAgent)} AS ${quote("userAgent")}` : `NULL AS ${quote("userAgent")}`,
       ];
-      const where = fields.has("deletedAt") ? `WHERE ${quote("deletedAt")} IS NULL` : "";
+      const where = fields.has("deletedAt") && !includeDeleted ? `WHERE ${quote("deletedAt")} IS NULL` : "";
       return db.prepare(`SELECT ${selected.join(", ")} FROM ${quote(name)} ${where}`).all();
     }
     return [];
@@ -82,16 +82,16 @@ function clientsFrom(rows) {
   return clients;
 }
 
-async function loadRows(dbPath) {
+async function loadRows(dbPath, includeDeleted) {
   if (!dbPath) throw new Error("Could not read the miners on Public Pool.");
   try {
     try {
-      return readRows(dbPath, true);
+      return readRows(dbPath, true, includeDeleted);
     } catch (error) {
       const copy = await snapshot(dbPath).catch(() => null);
       if (!copy) throw error;
       try {
-        return readRows(copy.file, false);
+        return readRows(copy.file, false, includeDeleted);
       } finally {
         await rm(copy.dir, { recursive: true, force: true });
       }
@@ -116,8 +116,8 @@ export function addressesOf(clients) {
   return addresses;
 }
 
-export async function listClients(dbPath) {
-  return clientsFrom(await loadRows(dbPath));
+export async function listClients(dbPath, { includeDeleted = false } = {}) {
+  return clientsFrom(await loadRows(dbPath, includeDeleted));
 }
 
 export async function listAddresses(dbPath) {

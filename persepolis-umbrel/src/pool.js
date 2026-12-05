@@ -1,3 +1,4 @@
+import { canonicalAddress } from "./btcAddress.js";
 import { errorChain, explainNetworkError } from "./format.js";
 import { addressesOf, listClients } from "./poolDb.js";
 
@@ -30,9 +31,13 @@ function indexClients(clients) {
   const byKey = new Map();
   const bySession = new Map();
   const byName = new Map();
+  const seen = new Set();
   for (const client of clients) {
     const sessionId = client.sessionId ?? "";
-    byKey.set(`${client.address}\n${client.name}\n${sessionId}`, client);
+    const id = `${client.address}\n${client.name}\n${sessionId}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    byKey.set(id, client);
     if (sessionId && !bySession.has(`${client.address}\n${sessionId}`)) {
       bySession.set(`${client.address}\n${sessionId}`, client);
     }
@@ -68,6 +73,18 @@ function blockOf(raw) {
     name: raw?.worker ?? raw?.name ?? "",
     sessionId: raw?.sessionId ?? raw?.session_id ?? null,
   };
+}
+
+function nameBlock(block, index) {
+  const address = canonicalAddress(block.btcAddress);
+  if (!address) return block;
+  const named = withDevice({
+    btcAddress: address,
+    name: block.name,
+    sessionId: block.sessionId,
+    userAgent: null,
+  }, index);
+  return { ...block, name: named.name };
 }
 
 function workerOf(address, raw) {
@@ -110,8 +127,9 @@ export async function readPool({ poolApiUrl, dbPath, fetchImpl = fetch }) {
   const base = poolApiUrl.replace(/\/+$/, "");
   const pool = await getJson(fetchImpl, `${base}/pool`);
   const clients = await listClients(dbPath);
+  const history = await listClients(dbPath, { includeDeleted: true });
   const addresses = addressesOf(clients);
-  const devices = indexClients(clients);
+  const devices = indexClients([...clients, ...history]);
   const workers = [];
   const addressErrors = [];
 
@@ -139,6 +157,6 @@ export async function readPool({ poolApiUrl, dbPath, fetchImpl = fetch }) {
     blockHeight: Number.isFinite(Number(pool?.blockHeight)) ? Number(pool.blockHeight) : null,
     workers,
     addressErrors,
-    blocks: Array.isArray(pool?.blocksFound) ? pool.blocksFound.map(blockOf) : [],
+    blocks: Array.isArray(pool?.blocksFound) ? pool.blocksFound.map((raw) => nameBlock(blockOf(raw), devices)) : [],
   };
 }

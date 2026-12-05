@@ -36,6 +36,7 @@ test("uses the device name when Public Pool only stored the default worker", asy
     { address, clientName: "worker", sessionId: "aaaa1111", userAgent: "cgminer" },
     { address, clientName: "worker", sessionId: "bbbb2222", userAgent: "bitaxe" },
     { address, clientName: "s21", sessionId: "cccc3333", userAgent: "cgminer" },
+    { address, clientName: "worker", sessionId: "dddd4444", userAgent: "cgminer", deleted: true },
   ]);
   try {
     const pool = await readPool({
@@ -61,6 +62,31 @@ test("uses the device name when Public Pool only stored the default worker", asy
       nowMs: Date.parse("2026-12-03T19:40:00.000Z"),
     });
     assert.deepEqual(reports.map((report) => report.name).sort(), ["bitaxe", "cgminer", "s21"]);
+
+    const found = await readPool({
+      poolApiUrl: "http://pool.test/api",
+      dbPath,
+      fetchImpl: async (url) => {
+        if (url.endsWith("/pool")) {
+          return jsonResponse({
+            totalMiners: 1,
+            totalHashRate: 1,
+            blockHeight: 900_000,
+            blocksFound: [
+              { height: 900_000, minerAddress: address, worker: "worker", sessionId: "aaaa1111" },
+              { height: 899_000, minerAddress: address, worker: "s21", sessionId: "cccc3333" },
+              { height: 898_000, minerAddress: address, worker: "worker", sessionId: "dddd4444" },
+            ],
+          });
+        }
+        return jsonResponse({ workers: [] });
+      },
+    });
+    assert.deepEqual(found.blocks.map((block) => [block.height, block.name]), [
+      [900_000, "cgminer"],
+      [899_000, "s21"],
+      [898_000, "cgminer"],
+    ]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
