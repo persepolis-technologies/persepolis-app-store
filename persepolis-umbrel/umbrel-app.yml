@@ -7,7 +7,7 @@ name: Persepolis
 # umbrelOS ignores the icon file in a community store and falls back to the
 # official gallery, which does not have this app. The URL is what it shows.
 icon: https://raw.githubusercontent.com/persepolis-technologies/persepolis-app-store/main/persepolis-umbrel/icon.png
-version: "0.1.7"
+version: "0.1.8"
 tagline: See your Public Pool miners from anywhere
 description: >-
   Persepolis lets you check the miners on your Public Pool when you are away from this Umbrel. It reads them here and sends them on about once a minute, including a Bitcoin block when one of those miners finds it. See them at https://persepolis.space.
@@ -17,7 +17,7 @@ description: >-
   Open Persepolis to see that it is connected. Leave it running. If the pool
   is down or a miner is quiet, it waits and tries again.
 releaseNotes: >-
-  New arch logo on the app icon and the page favicon.
+  Rounded corners on the page favicon.
 developer: Persepolis
 website: https://persepolis.space
 dependencies:
