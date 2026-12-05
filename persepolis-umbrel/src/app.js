@@ -18,6 +18,7 @@ const files = {
   "/styles.css": ["styles.css", "text/css; charset=utf-8"],
   "/favicon.svg": ["favicon.svg", "image/svg+xml"],
   "/favicon-32.png": ["favicon-32.png", "image/png"],
+  "/apple-touch-icon.png": ["apple-touch-icon.png", "image/png"],
 };
 
 function log(message) {
