@@ -2,6 +2,7 @@
   "name": "persepolis-umbrel",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Umbrel app that pushes local Public Pool miners to the Persepolis canister.",
   "engines": {
