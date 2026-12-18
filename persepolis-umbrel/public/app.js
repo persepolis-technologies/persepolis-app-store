@@ -82,7 +82,7 @@ function render(status) {
     const live = miner.state === "included" ? miner.hashrateLabel : "Quiet";
     const many = Number(miner.deviceCount) > 1 ? `${miner.deviceCount} miners · ` : "";
     side.textContent = (status.controllers || []).length
-      ? `${many}${live} · ${matched(status, miner) ? "Ready to reboot" : "Looking for device"}`
+      ? `${many}${live} · ${matched(status, miner) ? "Device paired" : "Looking for device"}`
       : `${many}${live}`;
     row.append(name, side);
     list.append(row);
