@@ -55,6 +55,7 @@ test("uses the device name when Public Pool only stored the default worker", asy
     });
     const named = Object.fromEntries(pool.workers.map((worker) => [worker.sessionId, worker.name]));
     assert.deepEqual(named, { aaaa1111: "cgminer", bbbb2222: "bitaxe", cccc3333: "s21" });
+    assert.equal(pool.workers.find((worker) => worker.sessionId === "aaaa1111").stratumName, "worker");
     assert.equal(pool.workers.find((worker) => worker.sessionId === "cccc3333").userAgent, "cgminer");
 
     const { reports } = buildReports({

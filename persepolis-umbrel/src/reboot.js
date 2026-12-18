@@ -7,19 +7,21 @@ function cgminerCommand(ip, command) {
     const socket = connect({ host: ip, port: 4028 });
     const chunks = [];
     const timer = setTimeout(() => {
-      socket.destroy();
-      reject(new Error("The cgminer API timed out."));
+      finish(new Error("The cgminer API timed out."));
     }, TIMEOUT_MS);
     socket.on("connect", () => {
       socket.write(JSON.stringify({ command }));
     });
-    socket.on("data", (chunk) => chunks.push(chunk));
-    socket.on("error", (error) => {
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      reject(error);
-    });
-    socket.on("close", () => {
-      clearTimeout(timer);
+      socket.destroy();
+      if (error) {
+        reject(error);
+        return;
+      }
       const text = Buffer.concat(chunks).toString("utf8").replace(/\0/g, "").trim();
       if (!text) {
         resolve({ STATUS: [{ STATUS: "S", Msg: "connection closed" }] });
@@ -30,7 +32,22 @@ function cgminerCommand(ip, command) {
       } catch {
         resolve({ raw: text });
       }
+    };
+    socket.on("data", (chunk) => {
+      chunks.push(chunk);
+      const text = Buffer.concat(chunks).toString("utf8");
+      if (text.includes("\0")) finish();
+      else {
+        try {
+          JSON.parse(text.replace(/\0/g, "").trim());
+          finish();
+        } catch {
+          // Wait for the rest of the reply.
+        }
+      }
     });
+    socket.on("error", (error) => finish(error));
+    socket.on("close", () => finish());
   });
 }
 

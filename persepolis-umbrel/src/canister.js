@@ -106,6 +106,7 @@ const Report = IDL.Record({
   sessionId: IDL.Opt(IDL.Text),
   sessionStartedAt: IDL.Opt(IDL.Int),
   userAgent: IDL.Opt(IDL.Text),
+  deviceCount: IDL.Opt(IDL.Nat),
 });
 
 const ControllerError = IDL.Variant({

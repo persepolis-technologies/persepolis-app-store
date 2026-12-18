@@ -3,8 +3,12 @@ const detailEl = document.querySelector("#detail");
 const list = document.querySelector("#miners");
 const form = document.querySelector("#pair-form");
 const principalInput = document.querySelector("#principal");
+const addButton = form.querySelector("button");
 const pairError = document.querySelector("#pair-error");
 const controllersEl = document.querySelector("#controllers");
+
+let busy = false;
+let latest = null;
 
 function describe(status) {
   const pool = status.pool || {};
@@ -32,7 +36,23 @@ function matched(status, miner) {
   return (status.devices || []).some((device) => device.name === miner.name && device.btcAddress === miner.btcAddress && device.matched);
 }
 
+function spinner() {
+  const mark = document.createElement("span");
+  mark.className = "spinner";
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+
+function setBusy(button, on) {
+  button.disabled = on;
+  button.classList.toggle("busy", on);
+  button.replaceChildren();
+  if (on) button.append(spinner());
+  else button.textContent = button.dataset.label;
+}
+
 function render(status) {
+  latest = status;
   const view = describe(status);
   statusEl.textContent = view.title;
   statusEl.className = view.tone;
@@ -57,13 +77,15 @@ function render(status) {
     const side = document.createElement("span");
     side.className = "side";
     const live = miner.state === "included" ? miner.hashrateLabel : "Quiet";
+    const many = Number(miner.deviceCount) > 1 ? `${miner.deviceCount} miners · ` : "";
     side.textContent = (status.controllers || []).length
-      ? `${live} · ${matched(status, miner) ? "Ready to reboot" : "Looking for device"}`
-      : live;
+      ? `${many}${live} · ${matched(status, miner) ? "Ready to reboot" : "Looking for device"}`
+      : `${many}${live}`;
     row.append(name, side);
     list.append(row);
   }
 
+  if (busy) return;
   controllersEl.replaceChildren();
   for (const principal of status.controllers || []) {
     const row = document.createElement("li");
@@ -71,8 +93,12 @@ function render(status) {
     text.textContent = principal;
     const remove = document.createElement("button");
     remove.type = "button";
+    remove.dataset.label = "Delete";
     remove.textContent = "Delete";
-    remove.addEventListener("click", () => void saveControllers((status.controllers || []).filter((item) => item !== principal)));
+    remove.addEventListener("click", () => void saveControllers(
+      (status.controllers || []).filter((item) => item !== principal),
+      remove,
+    ));
     row.append(text, remove);
     controllersEl.append(row);
   }
@@ -90,8 +116,18 @@ async function refresh() {
   }
 }
 
-async function saveControllers(controllers) {
+function showError(message) {
+  pairError.hidden = false;
+  pairError.textContent = message;
+}
+
+async function saveControllers(controllers, button) {
   pairError.hidden = true;
+  busy = true;
+  principalInput.disabled = true;
+  addButton.disabled = true;
+  for (const control of controllersEl.querySelectorAll("button")) control.disabled = true;
+  setBusy(button, true);
   try {
     const response = await fetch("/api/controllers", {
       method: "PUT",
@@ -100,30 +136,43 @@ async function saveControllers(controllers) {
     });
     const body = await response.json();
     if (!response.ok) {
-      pairError.hidden = false;
-      pairError.textContent = body.error || "Could not save that User ID.";
+      showError(body.error || "Could not save that User ID.");
       return;
     }
     principalInput.value = "";
+    principalInput.classList.remove("invalid");
+    busy = false;
     render(body.status);
   } catch {
-    pairError.hidden = false;
-    pairError.textContent = "Could not save that User ID.";
+    showError("Could not save that User ID.");
+  } finally {
+    busy = false;
+    principalInput.disabled = false;
+    addButton.disabled = false;
+    setBusy(addButton, false);
+    if (latest) render(latest);
   }
 }
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const principal = principalInput.value.trim();
-  if (!principal) return;
-  const current = [...controllersEl.querySelectorAll("li span")].map((item) => item.textContent);
-  if (current.includes(principal)) {
-    pairError.hidden = false;
-    pairError.textContent = "That User ID is already paired.";
-    return;
-  }
-  void saveControllers([...current, principal]);
+principalInput.addEventListener("input", () => {
+  principalInput.classList.remove("invalid");
+  pairError.hidden = true;
 });
 
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const principal = principalInput.value.trim();
+  if (!principal) return;
+  const current = latest?.controllers || [];
+  if (current.includes(principal)) {
+    principalInput.classList.add("invalid");
+    principalInput.focus();
+    return;
+  }
+  void saveControllers([...current, principal], addButton);
+});
+
+addButton.dataset.label = "Add";
 refresh();
 setInterval(refresh, 3000);

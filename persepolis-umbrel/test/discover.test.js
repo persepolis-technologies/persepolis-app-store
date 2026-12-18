@@ -6,7 +6,30 @@ import { rebootDevice } from "../src/reboot.js";
 
 const address = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 
-test("matches a unique stratum user to a worker and ignores ambiguous hits", () => {
+test("matches a cgminer whose pool name is the default worker", () => {
+  const matches = matchDevices(
+    [{ btcAddress: address, name: "cgminer", stratumNames: ["worker"], userAgent: "cgminer" }],
+    [{ kind: "cgminer", ip: "192.168.1.21", stratumUser: `${address}.worker`, hostname: "" }],
+  );
+  assert.deepEqual(matches[`${address}\ncgminer`], [{ kind: "cgminer", ip: "192.168.1.21" }]);
+});
+
+test("groups every device that shares one stratum login", () => {
+  const matches = matchDevices(
+    [{ btcAddress: address, name: "cgminer", stratumNames: ["worker"], userAgent: "cgminer" }],
+    [
+      { kind: "cgminer", ip: "192.168.1.21", stratumUser: `${address}.worker`, hostname: "" },
+      { kind: "cgminer", ip: "192.168.1.22", stratumUser: `${address}.worker`, hostname: "" },
+      { kind: "cgminer", ip: "192.168.1.23", stratumUser: `${address}.other`, hostname: "" },
+    ],
+  );
+  assert.deepEqual(matches[`${address}\ncgminer`], [
+    { kind: "cgminer", ip: "192.168.1.21" },
+    { kind: "cgminer", ip: "192.168.1.22" },
+  ]);
+});
+
+test("matches every device on the same login and leaves a different name alone", () => {
   const workers = [
     { btcAddress: address, name: "bitaxe" },
     { btcAddress: address, name: "nano3s" },
@@ -16,8 +39,20 @@ test("matches a unique stratum user to a worker and ignores ambiguous hits", () 
     { kind: "cgminer", ip: "192.168.1.21", stratumUser: `${address}.nano3s`, hostname: "" },
     { kind: "bitaxe", ip: "192.168.1.22", stratumUser: `${address}.bitaxe`, hostname: "other" },
   ]);
-  assert.equal(matches[`${address}\nbitaxe`], undefined);
-  assert.deepEqual(matches[`${address}\nnano3s`], { kind: "cgminer", ip: "192.168.1.21" });
+  assert.deepEqual(matches[`${address}\nbitaxe`], [
+    { kind: "bitaxe", ip: "192.168.1.20" },
+    { kind: "bitaxe", ip: "192.168.1.22" },
+  ]);
+  assert.deepEqual(matches[`${address}\nnano3s`], [{ kind: "cgminer", ip: "192.168.1.21" }]);
+});
+
+test("does not match the same worker name on a different address", () => {
+  const other = "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3";
+  const matches = matchDevices(
+    [{ btcAddress: address, name: "s21" }],
+    [{ kind: "cgminer", ip: "192.168.1.30", stratumUser: `${other}.s21`, hostname: "" }],
+  );
+  assert.equal(matches[`${address}\ns21`], undefined);
 });
 
 test("reboots a Bitaxe over HTTP and a cgminer over the mocked device path", async () => {

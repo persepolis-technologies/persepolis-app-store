@@ -84,6 +84,9 @@ function view(group) {
     sessions: group.sessions,
     state: group.state,
     reason: group.reason,
+    stratumNames: group.stratumNames,
+    userAgent: group.userAgent[0] ?? null,
+    deviceCount: group.state === "included" ? group.activeSessions : group.sessions,
   };
 }
 
@@ -143,6 +146,7 @@ export function buildReports({ workers, nowMs }) {
         sessionId: [],
         sessionStartedAt: [],
         userAgent: [],
+        stratumNames: [],
         problem: null,
         pickedSeenMs: null,
       };
@@ -150,6 +154,8 @@ export function buildReports({ workers, nowMs }) {
     }
 
     group.sessions += 1;
+    const stratumName = typeof worker.stratumName === "string" ? worker.stratumName.trim() : "";
+    if (stratumName && !group.stratumNames.includes(stratumName)) group.stratumNames.push(stratumName);
     const lastSeenMs = parseTimeMs(worker.lastSeen);
     const hashrate = floorNat(worker.hashRate);
     const difficulty = floorNat(worker.bestDifficulty);
@@ -209,6 +215,7 @@ export function buildReports({ workers, nowMs }) {
         userAgent: group.userAgent,
         sessionId: group.sessionId,
         sessionStartedAt: group.sessionStartedAt,
+        deviceCount: [BigInt(group.activeSessions)],
       },
     });
   }

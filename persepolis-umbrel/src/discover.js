@@ -3,7 +3,7 @@ import { networkInterfaces } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 
-const PROBE_MS = 700;
+const PROBE_MS = 1_500;
 const CONCURRENCY = 32;
 const SCAN_EVERY_MS = 10 * 60_000;
 
@@ -142,87 +142,126 @@ async function probeBitaxe(ip, fetchImpl) {
   }
 }
 
+function parseCgminer(text) {
+  const cleaned = String(text ?? "").replace(/\0/g, "").trim();
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    return null;
+  }
+}
+
 function cgminerRequest(ip, command) {
   return new Promise((resolve) => {
     const socket = connect({ host: ip, port: 4028 });
     const chunks = [];
-    const timer = setTimeout(() => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       socket.destroy();
-      resolve(null);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      finish(parseCgminer(Buffer.concat(chunks).toString("utf8")));
     }, PROBE_MS);
     socket.on("connect", () => {
       socket.write(JSON.stringify({ command }));
     });
-    socket.on("data", (chunk) => chunks.push(chunk));
-    socket.on("error", () => {
-      clearTimeout(timer);
-      resolve(null);
+    socket.on("data", (chunk) => {
+      chunks.push(chunk);
+      const text = Buffer.concat(chunks).toString("utf8");
+      // cgminer ends the reply with a null byte and may leave the socket open.
+      if (text.includes("\0") || parseCgminer(text)) finish(parseCgminer(text));
     });
-    socket.on("close", () => {
-      clearTimeout(timer);
-      if (!chunks.length) {
-        resolve(null);
-        return;
-      }
-      const text = Buffer.concat(chunks).toString("utf8").replace(/\0/g, "").trim();
-      try {
-        resolve(JSON.parse(text));
-      } catch {
-        resolve(null);
-      }
-    });
+    socket.on("error", () => finish(null));
+    socket.on("close", () => finish(parseCgminer(Buffer.concat(chunks).toString("utf8"))));
   });
+}
+
+function poolUser(pools) {
+  if (!Array.isArray(pools?.POOLS)) return "";
+  const alive = pools.POOLS.find((item) => item?.User && item.Status === "Alive");
+  const named = alive ?? pools.POOLS.find((item) => item?.User);
+  return typeof named?.User === "string" ? named.User : "";
 }
 
 async function probeCgminer(ip) {
   const version = await cgminerRequest(ip, "version");
   if (!version) return null;
   const pools = await cgminerRequest(ip, "pools");
-  const pool = Array.isArray(pools?.POOLS) ? pools.POOLS.find((item) => item?.User) : null;
   return {
     kind: "cgminer",
     ip,
-    stratumUser: typeof pool?.User === "string" ? pool.User : "",
+    stratumUser: poolUser(pools),
     hostname: "",
   };
 }
 
-function labelsFor(device) {
-  const labels = new Set();
-  const user = String(device.stratumUser ?? "").trim();
-  if (user) {
-    labels.add(user.toLowerCase());
-    const dot = user.lastIndexOf(".");
-    if (dot >= 0 && dot < user.length - 1) labels.add(user.slice(dot + 1).toLowerCase());
+function loginNames(worker) {
+  const names = new Set();
+  for (const name of [worker.stratumName, ...(worker.stratumNames ?? []), worker.name]) {
+    const text = String(name ?? "").trim().toLowerCase();
+    if (text) names.add(text);
   }
-  const hostname = String(device.hostname ?? "").trim();
-  if (hostname) labels.add(hostname.toLowerCase());
-  return labels;
+  return names;
+}
+
+function deviceLogin(device) {
+  const user = String(device.stratumUser ?? "").trim().toLowerCase();
+  if (!user) return { address: "", name: "" };
+  const dot = user.lastIndexOf(".");
+  if (dot <= 0 || dot === user.length - 1) return { address: "", name: user };
+  return { address: user.slice(0, dot), name: user.slice(dot + 1) };
+}
+
+function belongsTo(worker, device) {
+  const names = loginNames(worker);
+  const address = String(worker.btcAddress ?? "").trim().toLowerCase();
+  const user = String(device.stratumUser ?? "").trim().toLowerCase();
+  if (user) {
+    if (names.has(user)) return true;
+    if (address && user.startsWith(`${address}.`) && names.has(user.slice(address.length + 1))) return true;
+    return false;
+  }
+  const hostname = String(device.hostname ?? "").trim().toLowerCase();
+  return Boolean(hostname && names.has(hostname));
+}
+
+function preferredKind(worker) {
+  const agent = String(worker.userAgent ?? "").toLowerCase();
+  const name = String(worker.name ?? "").toLowerCase();
+  if (agent.includes("bitaxe") || agent.includes("axeos") || name === "bitaxe") return "bitaxe";
+  if (agent.includes("cgminer") || name === "cgminer") return "cgminer";
+  return null;
+}
+
+export function devicesFor(matches, btcAddress, name) {
+  const value = matches?.[deviceKey(btcAddress, name)];
+  if (Array.isArray(value)) return value;
+  if (value?.ip) return [value];
+  return [];
 }
 
 export function matchDevices(workers, devices) {
   const matches = {};
   const used = new Set();
   for (const worker of workers) {
-    const wanted = new Set([
-      `${worker.btcAddress}.${worker.name}`.toLowerCase(),
-      String(worker.name ?? "").toLowerCase(),
-    ]);
-    const hits = devices.filter((device) => {
-      if (used.has(device.ip)) return false;
-      const labels = labelsFor(device);
-      for (const label of labels) {
-        if (wanted.has(label)) return true;
-      }
-      return false;
-    });
-    if (hits.length === 1) {
-      used.add(hits[0].ip);
-      matches[deviceKey(worker.btcAddress, worker.name)] = {
-        kind: hits[0].kind,
-        ip: hits[0].ip,
-      };
+    let hits = devices.filter((device) => !used.has(device.ip) && belongsTo(worker, device));
+    // Two miners can both use the default stratum name "worker". The device
+    // kind then separates a Bitaxe from a cgminer.
+    const kind = preferredKind(worker);
+    if (kind && hits.some((device) => device.kind !== kind)) {
+      hits = hits.filter((device) => device.kind === kind);
     }
+    if (!hits.length) continue;
+    for (const device of hits) used.add(device.ip);
+    matches[deviceKey(worker.btcAddress, worker.name)] = hits.map((device) => ({
+      kind: device.kind,
+      ip: device.ip,
+    }));
   }
   return matches;
 }
@@ -253,6 +292,9 @@ export function createDiscovery({
       cache = JSON.parse(await readFile(join(dataDir, "devices.json"), "utf8"));
       if (!cache || typeof cache !== "object") cache = { scannedAt: 0, matches: {} };
       cache.matches = cache.matches && typeof cache.matches === "object" ? cache.matches : {};
+      for (const [key, value] of Object.entries(cache.matches)) {
+        cache.matches[key] = Array.isArray(value) ? value : value?.ip ? [value] : [];
+      }
     } catch {
       cache = { scannedAt: 0, matches: {} };
     }
@@ -292,7 +334,7 @@ export function createDiscovery({
     refresh,
     matches: () => cache.matches,
     matchFor(btcAddress, name) {
-      return cache.matches[deviceKey(btcAddress, name)] ?? null;
+      return devicesFor(cache.matches, btcAddress, name);
     },
   };
 }

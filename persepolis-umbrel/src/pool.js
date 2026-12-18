@@ -62,6 +62,9 @@ function withDevice(worker, index) {
   return {
     ...worker,
     userAgent,
+    // Public Pool's worker name is what the miner itself reports. The display
+    // name below can replace the default "worker" with the device name.
+    stratumName: worker.name,
     name: minerName(worker.name, userAgent),
   };
 }

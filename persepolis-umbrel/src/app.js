@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCanisterClient } from "./canister.js";
 import { ConfigError, loadConfig, normalizeConfig, saveConfig } from "./config.js";
-import { createDiscovery, deviceKey } from "./discover.js";
+import { createDiscovery, devicesFor } from "./discover.js";
 import { formatHashrate } from "./format.js";
 import { loadIdentity } from "./identity.js";
 import { buildBlocks } from "./blocks.js";
@@ -22,6 +22,20 @@ const files = {
   "/favicon-32.png": ["favicon-32.png", "image/png"],
   "/apple-touch-icon.png": ["apple-touch-icon.png", "image/png"],
 };
+
+async function rebootAll(devices, reboot, fetchImpl) {
+  if (!devices.length) return { ok: false, reason: "No local miner matched this worker." };
+  let restarted = 0;
+  for (const device of devices) {
+    const outcome = await reboot(device, { fetchImpl });
+    if (!outcome.ok) {
+      const prefix = devices.length > 1 ? `Rebooted ${restarted} of ${devices.length}. ` : "";
+      return { ok: false, reason: `${prefix}${outcome.reason}` };
+    }
+    restarted += 1;
+  }
+  return { ok: true };
+}
 
 function log(message) {
   console.log(`${new Date().toISOString()} ${message}`);
@@ -126,14 +140,12 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     if (!intents.length) return;
     await refreshDevices();
     for (const intent of intents) {
-      let device = discovery.matchFor(intent.btcAddress, intent.name);
-      if (!device) {
+      let devices = discovery.matchFor(intent.btcAddress, intent.name);
+      if (!devices.length) {
         await refreshDevices({ force: true });
-        device = discovery.matchFor(intent.btcAddress, intent.name);
+        devices = discovery.matchFor(intent.btcAddress, intent.name);
       }
-      const outcome = device
-        ? await reboot(device, { fetchImpl })
-        : { ok: false, reason: "No local miner matched this worker." };
+      const outcome = await rebootAll(devices, reboot, fetchImpl);
       try {
         await client.ackIntent(intent.id, outcome.ok ? { ok: true } : { ok: false, reason: outcome.reason });
       } catch (error) {
@@ -406,7 +418,7 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       devices: state.miners.map((miner) => ({
         btcAddress: miner.btcAddress,
         name: miner.name,
-        matched: Boolean(state.devices[deviceKey(miner.btcAddress, miner.name)]),
+        matched: devicesFor(state.devices, miner.btcAddress, miner.name).length > 0,
       })),
       lastIntent: state.lastIntent,
     };

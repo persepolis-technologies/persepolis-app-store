@@ -32,6 +32,7 @@ test("sums active sessions for one worker and drops a quiet one", () => {
   assert.equal(reports.length, 1);
   assert.equal(reports[0].name, "bitaxe");
   assert.equal(reports[0].hashrateHs, 1_500_000_000_000n);
+  assert.deepEqual(reports[0].deviceCount, [2n]);
   assert.equal(reports[0].bestDifficulty, 40n);
   assert.deepEqual(reports[0].sessionId, ["bbbb2222"]);
   assert.deepEqual(reports[0].userAgent, ["Bitaxe"]);
