@@ -22,7 +22,9 @@
         <p>Log in at persepolis.space, copy your User ID, and paste it here. You can add more than one, and delete any of them later.</p>
         <form id="pair-form">
           <input id="principal" name="principal" type="text" autocomplete="off" spellcheck="false" placeholder="User ID from persepolis.space" />
-          <button type="submit">Add</button>
+          <button type="submit" aria-label="Add User ID">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
         </form>
         <p id="pair-error" class="pair-error" hidden></p>
         <ul id="controllers"></ul>

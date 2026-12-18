@@ -43,12 +43,15 @@ function spinner() {
   return mark;
 }
 
+const plusIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>';
+const trashIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /><path d="M7 7l1 13h8l1-13" /><path d="M10 11v6M14 11v6" /></svg>';
+
 function setBusy(button, on) {
   button.disabled = on;
   button.classList.toggle("busy", on);
   button.replaceChildren();
   if (on) button.append(spinner());
-  else button.textContent = button.dataset.label;
+  else button.innerHTML = button.dataset.icon;
 }
 
 function render(status) {
@@ -93,8 +96,9 @@ function render(status) {
     text.textContent = principal;
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.dataset.label = "Delete";
-    remove.textContent = "Delete";
+    remove.dataset.icon = trashIcon;
+    remove.setAttribute("aria-label", "Delete User ID");
+    remove.innerHTML = trashIcon;
     remove.addEventListener("click", () => void saveControllers(
       (status.controllers || []).filter((item) => item !== principal),
       remove,
@@ -173,6 +177,6 @@ form.addEventListener("submit", (event) => {
   void saveControllers([...current, principal], addButton);
 });
 
-addButton.dataset.label = "Add";
+addButton.dataset.icon = plusIcon;
 refresh();
 setInterval(refresh, 3000);

@@ -103,6 +103,7 @@ main {
 
 #pair-form {
   display: flex;
+  align-items: center;
   gap: 8px;
   margin-top: 14px;
 }
@@ -110,11 +111,18 @@ main {
 #principal {
   flex: 1;
   min-width: 0;
-  padding: 8px 10px;
+  height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--line);
+  border-radius: 8px;
   background: #fff;
   color: var(--ink);
   font: inherit;
+}
+
+#principal:focus {
+  outline: none;
+  border-color: #9a4e24;
 }
 
 #principal.invalid {
@@ -127,21 +135,39 @@ main {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 4.5rem;
-  padding: 8px 10px;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  padding: 0;
   border: 1px solid var(--line);
-  background: transparent;
+  border-radius: 8px;
+  background: #f7f4ee;
   color: var(--ink);
   font: inherit;
   cursor: pointer;
-  white-space: nowrap;
   flex-shrink: 0;
+}
+
+#pair-form button:hover:not(:disabled),
+#controllers button:hover:not(:disabled) {
+  background: #efeae2;
 }
 
 #pair-form button:disabled,
 #controllers button:disabled {
   cursor: default;
   opacity: 0.7;
+}
+
+#pair-form button svg,
+#controllers button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .spinner {
@@ -169,9 +195,14 @@ main {
 
 #controllers li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
+}
+
+#controllers li span {
+  min-width: 0;
   word-break: break-all;
 }
