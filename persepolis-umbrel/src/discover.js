@@ -209,20 +209,15 @@ function loginNames(worker) {
   return names;
 }
 
-function deviceLogin(device) {
-  const user = String(device.stratumUser ?? "").trim().toLowerCase();
-  if (!user) return { address: "", name: "" };
-  const dot = user.lastIndexOf(".");
-  if (dot <= 0 || dot === user.length - 1) return { address: "", name: user };
-  return { address: user.slice(0, dot), name: user.slice(dot + 1) };
-}
-
-function belongsTo(worker, device) {
+function belongsTo(worker, device, workersOnAddress) {
   const names = loginNames(worker);
   const address = String(worker.btcAddress ?? "").trim().toLowerCase();
   const user = String(device.stratumUser ?? "").trim().toLowerCase();
   if (user) {
     if (names.has(user)) return true;
+    // Some miners, including Avalon, log in with only the Bitcoin address.
+    // Public Pool then names that worker "worker".
+    if (address && user === address) return names.has("worker") || workersOnAddress === 1;
     if (address && user.startsWith(`${address}.`) && names.has(user.slice(address.length + 1))) return true;
     return false;
   }
@@ -248,8 +243,14 @@ export function devicesFor(matches, btcAddress, name) {
 export function matchDevices(workers, devices) {
   const matches = {};
   const used = new Set();
+  const counts = new Map();
   for (const worker of workers) {
-    let hits = devices.filter((device) => !used.has(device.ip) && belongsTo(worker, device));
+    const address = String(worker.btcAddress ?? "").trim().toLowerCase();
+    counts.set(address, (counts.get(address) ?? 0) + 1);
+  }
+  for (const worker of workers) {
+    const address = String(worker.btcAddress ?? "").trim().toLowerCase();
+    let hits = devices.filter((device) => !used.has(device.ip) && belongsTo(worker, device, counts.get(address) ?? 0));
     // Two miners can both use the default stratum name "worker". The device
     // kind then separates a Bitaxe from a cgminer.
     const kind = preferredKind(worker);
@@ -284,19 +285,23 @@ export function createDiscovery({
   scan = null,
   now = () => Date.now(),
 } = {}) {
-  let cache = { scannedAt: 0, matches: {} };
+  let cache = { scannedAt: 0, devices: null, matches: {} };
   let scanning = null;
 
   async function load() {
     try {
       cache = JSON.parse(await readFile(join(dataDir, "devices.json"), "utf8"));
-      if (!cache || typeof cache !== "object") cache = { scannedAt: 0, matches: {} };
+      if (!cache || typeof cache !== "object") cache = { scannedAt: 0, devices: null, matches: {} };
       cache.matches = cache.matches && typeof cache.matches === "object" ? cache.matches : {};
       for (const [key, value] of Object.entries(cache.matches)) {
         cache.matches[key] = Array.isArray(value) ? value : value?.ip ? [value] : [];
       }
+      // Older caches stored matches only. Scan again so a matching fix applies
+      // without waiting for the previous result to expire.
+      cache.devices = Array.isArray(cache.devices) ? cache.devices : null;
+      if (!cache.devices) cache.scannedAt = 0;
     } catch {
-      cache = { scannedAt: 0, matches: {} };
+      cache = { scannedAt: 0, devices: null, matches: {} };
     }
   }
 
@@ -312,13 +317,16 @@ export function createDiscovery({
 
   async function refresh(workers, { force = false } = {}) {
     if (scanning) return scanning;
-    if (!force && cache.scannedAt && now() - cache.scannedAt < SCAN_EVERY_MS) {
+    if (!force && cache.devices && cache.scannedAt && now() - cache.scannedAt < SCAN_EVERY_MS) {
+      cache = { ...cache, matches: matchDevices(workers, cache.devices) };
+      await save();
       return cache.matches;
     }
     scanning = (async () => {
       const devices = scan ? await scan() : await scanLan({ fetchImpl, env });
       cache = {
         scannedAt: now(),
+        devices,
         matches: matchDevices(workers, devices),
       };
       await save();

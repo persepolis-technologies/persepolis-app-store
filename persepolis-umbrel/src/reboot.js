@@ -2,7 +2,7 @@ import { connect } from "node:net";
 
 const TIMEOUT_MS = 5_000;
 
-function cgminerCommand(ip, command) {
+function cgminerCommand(ip, command, parameter) {
   return new Promise((resolve, reject) => {
     const socket = connect({ host: ip, port: 4028 });
     const chunks = [];
@@ -10,7 +10,7 @@ function cgminerCommand(ip, command) {
       finish(new Error("The cgminer API timed out."));
     }, TIMEOUT_MS);
     socket.on("connect", () => {
-      socket.write(JSON.stringify({ command }));
+      socket.write(JSON.stringify(parameter ? { command, parameter } : { command }));
     });
     let settled = false;
     const finish = (error) => {
@@ -81,13 +81,18 @@ export async function rebootDevice(device, { fetchImpl = fetch } = {}) {
     if (device.kind === "cgminer") {
       const reply = await cgminerCommand(device.ip, "restart");
       const failed = cgminerFailed(reply);
-      if (failed) {
-        if (/access denied/i.test(failed)) {
+      if (!failed) return { ok: true };
+      // Avalon refuses restart and reboots with ascset instead.
+      if (/access denied|invalid command/i.test(failed)) {
+        const reboot = await cgminerCommand(device.ip, "ascset", "0,reboot,0");
+        const rebootFailed = cgminerFailed(reboot);
+        if (!rebootFailed) return { ok: true };
+        if (/access denied/i.test(rebootFailed)) {
           return { ok: false, reason: "The cgminer API refused the restart. Privileged access is required." };
         }
-        return { ok: false, reason: failed };
+        return { ok: false, reason: rebootFailed };
       }
-      return { ok: true };
+      return { ok: false, reason: failed };
     }
     return { ok: false, reason: "This miner type cannot be rebooted yet." };
   } catch (error) {

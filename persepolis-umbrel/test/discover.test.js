@@ -6,6 +6,14 @@ import { rebootDevice } from "../src/reboot.js";
 
 const address = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 
+test("matches a miner whose pool login is only the Bitcoin address", () => {
+  const matches = matchDevices(
+    [{ btcAddress: address, name: "cgminer", stratumNames: ["worker"], userAgent: "cgminer" }],
+    [{ kind: "cgminer", ip: "192.168.1.21", stratumUser: address, hostname: "" }],
+  );
+  assert.deepEqual(matches[`${address}\ncgminer`], [{ kind: "cgminer", ip: "192.168.1.21" }]);
+});
+
 test("matches a cgminer whose pool name is the default worker", () => {
   const matches = matchDevices(
     [{ btcAddress: address, name: "cgminer", stratumNames: ["worker"], userAgent: "cgminer" }],
@@ -46,6 +54,18 @@ test("matches every device on the same login and leaves a different name alone",
   assert.deepEqual(matches[`${address}\nnano3s`], [{ kind: "cgminer", ip: "192.168.1.21" }]);
 });
 
+test("does not give an address-only login to a different worker name", () => {
+  const matches = matchDevices(
+    [
+      { btcAddress: address, name: "cgminer", stratumNames: ["worker"], userAgent: "cgminer" },
+      { btcAddress: address, name: "bitaxe", stratumNames: ["bitaxe"], userAgent: "bitaxe" },
+    ],
+    [{ kind: "cgminer", ip: "192.168.1.21", stratumUser: address, hostname: "" }],
+  );
+  assert.deepEqual(matches[`${address}\ncgminer`], [{ kind: "cgminer", ip: "192.168.1.21" }]);
+  assert.equal(matches[`${address}\nbitaxe`], undefined);
+});
+
 test("does not match the same worker name on a different address", () => {
   const other = "bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3";
   const matches = matchDevices(
@@ -79,6 +99,38 @@ test("reboots a Bitaxe over HTTP and a cgminer over the mocked device path", asy
 
 test("uses an explicit LAN subnet", async () => {
   assert.deepEqual(await lanPrefixes({ LAN_CIDRS: "192.168.50.0/24" }), ["192.168.50"]);
+});
+
+test("reboots an Avalon with ascset when restart is refused", async () => {
+  const commands = [];
+  const server = createServer((socket) => {
+    socket.on("data", (chunk) => {
+      const body = JSON.parse(chunk.toString());
+      commands.push(body.parameter ? `${body.command}|${body.parameter}` : body.command);
+      const denied = body.command === "restart";
+      socket.end(JSON.stringify({
+        STATUS: [{ STATUS: denied ? "E" : "S", Msg: denied ? "Access denied" : "ASC 0 set OK" }],
+        id: body.command,
+      }));
+    });
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(4028, "127.0.0.1", resolve);
+    });
+  } catch (error) {
+    server.close();
+    if (error && error.code === "EADDRINUSE") return;
+    throw error;
+  }
+  try {
+    const result = await rebootDevice({ kind: "cgminer", ip: "127.0.0.1" });
+    assert.equal(result.ok, true);
+    assert.deepEqual(commands, ["restart", "ascset|0,reboot,0"]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("reboots a cgminer over TCP 4028", async () => {
