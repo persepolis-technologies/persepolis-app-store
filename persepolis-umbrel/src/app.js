@@ -4,10 +4,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCanisterClient } from "./canister.js";
 import { ConfigError, loadConfig, normalizeConfig, saveConfig } from "./config.js";
+import { createDiscovery, deviceKey } from "./discover.js";
 import { formatHashrate } from "./format.js";
 import { loadIdentity } from "./identity.js";
 import { buildBlocks } from "./blocks.js";
 import { readPool } from "./pool.js";
+import { rebootDevice } from "./reboot.js";
 import { buildReports, chunkReports } from "./reports.js";
 
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -29,7 +31,7 @@ function plural(count, noun) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-export async function createApp({ dataDir, env = process.env, fetchImpl = fetch, now = () => Date.now(), canister = null, poolDbPath = null } = {}) {
+export async function createApp({ dataDir, env = process.env, fetchImpl = fetch, now = () => Date.now(), canister = null, poolDbPath = null, scan = null, reboot = rebootDevice } = {}) {
   const dbPath = poolDbPath ?? String(env.POOL_DB ?? "").trim();
   const loaded = await loadConfig(dataDir, env);
   const identityState = await loadIdentity(dataDir, env);
@@ -46,7 +48,13 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     lastPush: null,
     pushing: false,
     nextPushAt: null,
+    devices: {},
+    lastIntent: null,
   };
+
+  const discovery = createDiscovery({ dataDir, fetchImpl, env, scan, now });
+  await discovery.load();
+  state.devices = discovery.matches();
 
   let client = canister;
   let clientError = null;
@@ -63,6 +71,8 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       state.canister = { ok: false, paused: null, error: clientError, checkedAt: new Date(now()).toISOString() };
     }
   }
+  if (client) await syncControllers();
+
 
   let running = false;
   let stopped = false;
@@ -78,6 +88,66 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       fetchImpl,
     });
     clientError = null;
+    await syncControllers();
+  }
+
+  async function syncControllers() {
+    if (!client?.setControllers) return;
+    try {
+      const result = await client.setControllers(state.config.controllers ?? []);
+      if (!result.ok) log(result.message || "Could not save paired principals on the canister.");
+    } catch (error) {
+      log(`Could not save paired principals. ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async function refreshDevices({ force = false } = {}) {
+    if (!(state.config.controllers ?? []).length) {
+      state.devices = discovery.matches();
+      return;
+    }
+    try {
+      state.devices = await discovery.refresh(state.miners, { force });
+    } catch (error) {
+      log(`Miner discovery failed. ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async function handleIntents() {
+    if (!client?.pullIntents || !client?.ackIntent) return;
+    if (!(state.config.controllers ?? []).length) return;
+    let intents;
+    try {
+      intents = await client.pullIntents();
+    } catch (error) {
+      log(`Could not read reboot requests. ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    if (!intents.length) return;
+    await refreshDevices();
+    for (const intent of intents) {
+      let device = discovery.matchFor(intent.btcAddress, intent.name);
+      if (!device) {
+        await refreshDevices({ force: true });
+        device = discovery.matchFor(intent.btcAddress, intent.name);
+      }
+      const outcome = device
+        ? await reboot(device, { fetchImpl })
+        : { ok: false, reason: "No local miner matched this worker." };
+      try {
+        await client.ackIntent(intent.id, outcome.ok ? { ok: true } : { ok: false, reason: outcome.reason });
+      } catch (error) {
+        log(`Could not ack reboot ${intent.id}. ${error instanceof Error ? error.message : String(error)}`);
+      }
+      state.lastIntent = {
+        id: String(intent.id),
+        name: intent.name,
+        ok: Boolean(outcome.ok),
+        reason: outcome.ok ? null : outcome.reason,
+        at: new Date(now()).toISOString(),
+      };
+      log(outcome.ok ? `Rebooted ${intent.name}.` : `Could not reboot ${intent.name}. ${outcome.reason}`);
+    }
   }
 
   async function cycle({ submit }) {
@@ -93,6 +163,8 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       await observePool(stamp);
       await observeCanister(stamp);
       if (submit) await push(stamp);
+      await refreshDevices();
+      await handleIntents();
     } finally {
       running = false;
       state.pushing = false;
@@ -330,6 +402,13 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       lastPush: state.lastPush,
       pushing: state.pushing,
       nextPushAt: state.config.enabled ? state.nextPushAt : null,
+      controllers: state.config.controllers ?? [],
+      devices: state.miners.map((miner) => ({
+        btcAddress: miner.btcAddress,
+        name: miner.name,
+        matched: Boolean(state.devices[deviceKey(miner.btcAddress, miner.name)]),
+      })),
+      lastIntent: state.lastIntent,
     };
   }
 
@@ -368,7 +447,12 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
     await saveConfig(dataDir, next);
     if (changedCanister) await rebuildClient();
     if (changedPool) await observePool(new Date(now()).toISOString());
+    await syncControllers();
     return next;
+  }
+
+  async function updateControllers(controllers) {
+    return updateConfig({ ...state.config, controllers });
   }
 
   async function handle(req, res) {
@@ -379,6 +463,11 @@ export async function createApp({ dataDir, env = process.env, fetchImpl = fetch,
       if (req.method === "GET" && url.pathname === "/api/status") return send(res, 200, status());
       if (req.method === "PUT" && url.pathname === "/api/config") {
         const next = await updateConfig(await readJson(req));
+        return send(res, 200, { config: next, status: status() });
+      }
+      if (req.method === "PUT" && url.pathname === "/api/controllers") {
+        const body = await readJson(req);
+        const next = await updateControllers(body.controllers);
         return send(res, 200, { config: next, status: status() });
       }
       if (req.method === "POST" && url.pathname === "/api/push") {

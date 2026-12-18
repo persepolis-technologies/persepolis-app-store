@@ -1,5 +1,6 @@
 import { Actor, HttpAgent } from "@icp-sdk/core/agent";
 import { IDL } from "@icp-sdk/core/candid";
+import { Principal } from "@icp-sdk/core/principal";
 import { explainBlockError, explainSubmitError, nsToIso, variantName } from "./format.js";
 
 const ReportProblem = IDL.Variant({
@@ -107,11 +108,62 @@ const Report = IDL.Record({
   userAgent: IDL.Opt(IDL.Text),
 });
 
+const ControllerError = IDL.Variant({
+  anonymous: IDL.Null,
+  anonymousController: IDL.Null,
+  duplicateController: IDL.Null,
+  tooManyControllers: IDL.Null,
+});
+
+const ControllerResult = IDL.Variant({
+  ok: IDL.Null,
+  err: ControllerError,
+});
+
+const IntentStatus = IDL.Variant({
+  expired: IDL.Null,
+  failed: IDL.Text,
+  ok: IDL.Null,
+  pending: IDL.Null,
+});
+
+const IntentView = IDL.Record({
+  btcAddress: IDL.Text,
+  createdAt: IDL.Int,
+  expiresAt: IDL.Int,
+  id: IDL.Nat,
+  name: IDL.Text,
+  requester: IDL.Principal,
+  status: IntentStatus,
+});
+
+const AckResult = IDL.Variant({
+  failed: IDL.Text,
+  ok: IDL.Null,
+});
+
+const AckError = IDL.Variant({
+  anonymous: IDL.Null,
+  emptyReason: IDL.Null,
+  notOwner: IDL.Null,
+  notPending: IDL.Null,
+  reasonTooLong: IDL.Null,
+  unknownIntent: IDL.Null,
+});
+
+const AckIntentResult = IDL.Variant({
+  ok: IntentView,
+  err: AckError,
+});
+
 const idlFactory = ({ IDL: interfaceFactory }) => {
   void interfaceFactory;
   return IDL.Service({
+    ackIntent: IDL.Func([IDL.Nat, AckResult], [AckIntentResult], []),
     getMiner: IDL.Func([IDL.Text, IDL.Text], [IDL.Opt(MinerView)], ["query"]),
     poolStats: IDL.Func([], [PoolStats], ["query"]),
+    pullIntents: IDL.Func([], [IDL.Vec(IntentView)], []),
+    setControllers: IDL.Func([IDL.Vec(IDL.Principal)], [ControllerResult], []),
     submitBlocks: IDL.Func([IDL.Vec(BlockReport)], [SubmitBlocksResult], []),
     submitReports: IDL.Func([IDL.Vec(Report)], [SubmitResult], []),
   });
@@ -194,6 +246,31 @@ export async function createCanisterClient({ identity, canisterId, host, fetchIm
         lastSeen: nsToIso(value.lastSeen),
         userAgent: optText(value.userAgent),
       };
+    },
+    async setControllers(controllers) {
+      const principals = controllers.map((value) => Principal.fromText(value));
+      const result = await actor.setControllers(principals);
+      if (variantName(result) === "ok") return { ok: true };
+      return {
+        ok: false,
+        error: result.err,
+        message: "The canister rejected the paired User IDs.",
+      };
+    },
+    async pullIntents() {
+      const intents = await actor.pullIntents();
+      return intents.map((intent) => ({
+        id: intent.id,
+        btcAddress: intent.btcAddress,
+        name: intent.name,
+        status: variantName(intent.status),
+      }));
+    },
+    async ackIntent(id, result) {
+      const payload = result.ok ? { ok: null } : { failed: result.reason || "reboot failed" };
+      const reply = await actor.ackIntent(id, payload);
+      if (variantName(reply) === "ok") return { ok: true };
+      return { ok: false, error: reply.err };
     },
   };
 }

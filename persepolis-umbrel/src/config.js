@@ -8,6 +8,8 @@ export const DEFAULT_POOL_API_URL = "http://public-pool_proxy_1/api";
 
 export class ConfigError extends Error {}
 
+export const MAX_CONTROLLERS = 8;
+
 export function defaultConfig(env = {}) {
   return {
     poolApiUrl: clean(env.POOL_API_URL) || DEFAULT_POOL_API_URL,
@@ -15,6 +17,7 @@ export function defaultConfig(env = {}) {
     enabled: true,
     canisterId: clean(env.CANISTER_ID) || DEFAULT_CANISTER_ID,
     icHost: clean(env.IC_HOST) || DEFAULT_IC_HOST,
+    controllers: [],
   };
 }
 
@@ -50,6 +53,37 @@ function checkHost(value) {
   return parseUrl(value, "The Internet Computer host").origin;
 }
 
+export function normalizeControllers(input) {
+  if (input == null) return [];
+  if (!Array.isArray(input)) {
+    throw new ConfigError("Paired User IDs have to be a list.");
+  }
+  if (input.length > MAX_CONTROLLERS) {
+    throw new ConfigError(`You can pair at most ${MAX_CONTROLLERS} User IDs.`);
+  }
+  const controllers = [];
+  const seen = new Set();
+  for (const value of input) {
+    const text = clean(value);
+    let principal;
+    try {
+      principal = Principal.fromText(text);
+    } catch {
+      throw new ConfigError("That is not a User ID.");
+    }
+    if (principal.isAnonymous()) {
+      throw new ConfigError("A paired User ID cannot be anonymous.");
+    }
+    const normalized = principal.toText();
+    if (seen.has(normalized)) {
+      throw new ConfigError("The same User ID is listed twice.");
+    }
+    seen.add(normalized);
+    controllers.push(normalized);
+  }
+  return controllers;
+}
+
 export function normalizeConfig(input, base) {
   const source = input ?? {};
   const poolApiUrl = checkPoolUrl(clean(source.poolApiUrl ?? base.poolApiUrl));
@@ -71,12 +105,16 @@ export function normalizeConfig(input, base) {
     throw new ConfigError("The canister id cannot be the anonymous principal.");
   }
   const icHost = checkHost(clean(source.icHost ?? base.icHost));
+  const controllers = normalizeControllers(
+    source.controllers === undefined ? base.controllers : source.controllers,
+  );
   return {
     poolApiUrl,
     intervalSeconds,
     enabled: source.enabled ?? base.enabled,
     canisterId: principal.toText(),
     icHost,
+    controllers,
   };
 }
 

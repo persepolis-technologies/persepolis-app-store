@@ -152,7 +152,7 @@ export function errorChain(error) {
 export function explainNetworkError(error, target) {
   const message = errorChain(error) || String(error);
   if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(message)) {
-    return `Could not resolve ${target}. From this Umbrel, Public Pool is usually http://public-pool_proxy_1/api.`;
+    return `Could not resolve ${target}. From this Umbrel, Public Pool is usually http://127.0.0.1:2019/api.`;
   }
   if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EHOSTDOWN/i.test(message)) {
     return `Could not reach ${target}. It may be stopped, or the network may be down.`;

@@ -17,6 +17,16 @@
       <p id="detail"></p>
       <p class="away">See them from anywhere at <a href="https://persepolis.space">persepolis.space</a>.</p>
       <ul id="miners"></ul>
+      <section class="pair">
+        <h2>Remote reboot</h2>
+        <p>Log in at persepolis.space, copy your User ID, and paste it here. You can add more than one, and delete any of them later.</p>
+        <form id="pair-form">
+          <input id="principal" name="principal" type="text" autocomplete="off" spellcheck="false" placeholder="User ID from persepolis.space" />
+          <button type="submit">Add</button>
+        </form>
+        <p id="pair-error" class="pair-error" hidden></p>
+        <ul id="controllers"></ul>
+      </section>
     </main>
     <script src="/app.js"></script>
   </body>

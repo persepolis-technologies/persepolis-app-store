@@ -82,3 +82,66 @@ main {
 }
 
 #miners .side { color: var(--muted); }
+
+.pair {
+  margin-top: 36px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.pair h2 {
+  margin: 0;
+  font-family: Georgia, "Iowan Old Style", serif;
+  font-size: 1.2rem;
+  font-weight: normal;
+}
+
+.pair p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+#pair-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+#principal {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+#pair-form button,
+#controllers button {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pair-error {
+  color: var(--bad);
+}
+
+#controllers {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+#controllers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  word-break: break-all;
+}
