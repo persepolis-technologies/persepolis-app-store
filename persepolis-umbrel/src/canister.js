@@ -162,7 +162,7 @@ const idlFactory = ({ IDL: interfaceFactory }) => {
     ackIntent: IDL.Func([IDL.Nat, AckResult], [AckIntentResult], []),
     getMiner: IDL.Func([IDL.Text, IDL.Text], [IDL.Opt(MinerView)], ["query"]),
     poolStats: IDL.Func([], [PoolStats], ["query"]),
-    pullIntents: IDL.Func([], [IDL.Vec(IntentView)], []),
+    pullIntents: IDL.Func([], [IDL.Vec(IntentView)], ["query"]),
     setControllers: IDL.Func([IDL.Vec(IDL.Principal)], [ControllerResult], []),
     submitBlocks: IDL.Func([IDL.Vec(BlockReport)], [SubmitBlocksResult], []),
     submitReports: IDL.Func([IDL.Vec(Report)], [SubmitResult], []),
@@ -179,8 +179,8 @@ export async function createCanisterClient({ identity, canisterId, host, fetchIm
     host,
     identity,
     fetch: fetchImpl,
-    // poolStats is a public liveness check. The push itself is a certified update.
-    verifyQuerySignatures: false,
+    // pullIntents is a query the Umbrel acts on, so the reply has to be verified.
+    verifyQuerySignatures: true,
     shouldFetchRootKey: false,
   });
   const actor = Actor.createActor(idlFactory, { agent, canisterId });
